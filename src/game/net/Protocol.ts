@@ -1,4 +1,4 @@
-import type { ChipInstance, MoveKind, GlobalLeaderboardEntry } from '../Types';
+import type { ChipInstance, GlobalLeaderboardEntry } from '../Types';
 
 export type { GlobalLeaderboardEntry };
 
@@ -79,6 +79,135 @@ export interface EvHelloAck {
   profile: { id: string; name: string; photo: string | null; bitaId: string | null };
 }
 
+export interface FriendUser {
+  accountId: string;
+  name: string;
+  tag?: string;
+  online?: boolean;
+}
+
+export interface FriendRequest {
+  id: string;
+  from: FriendUser;
+  to: FriendUser;
+  createdAt: number;
+}
+
+export interface GiftPayload {
+  coins?: number;
+  chips?: Array<{ defId: string; count: number }>;
+  message?: string;
+}
+
+export interface GiftItem {
+  id: string;
+  from: FriendUser;
+  to: FriendUser;
+  payload: GiftPayload;
+  createdAt: number;
+  status: 'pending' | 'claimed' | 'declined';
+}
+
+export interface TradePayload {
+  giveCoins?: number;
+  giveChips?: Array<{ defId: string; count: number }>;
+  wantCoins?: number;
+  wantChips?: Array<{ defId: string; count: number }>;
+  message?: string;
+}
+
+export interface TradeItem {
+  id: string;
+  from: FriendUser;
+  to: FriendUser;
+  payload: TradePayload;
+  createdAt: number;
+  status: 'pending' | 'accepted' | 'declined' | 'cancelled';
+}
+
+export type MarketListingType = 'chip' | 'bita';
+export interface MarketChipItem { defId: string; count: number }
+export interface MarketBitaItem { bitaId: string; level: number }
+export interface MarketListing {
+  id: string;
+  seller: FriendUser;
+  buyer?: FriendUser | null;
+  type: MarketListingType;
+  item: MarketChipItem | MarketBitaItem;
+  price: number;
+  createdAt: number;
+  soldAt?: number | null;
+  status: 'active' | 'sold' | 'cancelled';
+}
+
+export interface EvFriendsState {
+  t: 'friends:state';
+  friends: FriendUser[];
+  incoming: FriendRequest[];
+  outgoing: FriendRequest[];
+  online: string[];
+  gifts?: GiftItem[]; // compat (combined)
+  giftsIncoming: GiftItem[];
+  giftsOutgoing: GiftItem[];
+  tradesIncoming: TradeItem[];
+  tradesOutgoing: TradeItem[];
+}
+
+export interface EvPresenceUpdate {
+  t: 'presence:update';
+  online: string[];
+  offline?: string[];
+}
+
+export interface EvFriendEvent {
+  t: 'friends:event';
+  kind: 'request' | 'accepted' | 'declined' | 'removed' | 'cancelled';
+  request?: FriendRequest;
+  friend?: FriendUser;
+  accountId?: string;
+}
+
+export interface EvGiftEvent {
+  t: 'gift:event';
+  kind: 'incoming' | 'claimed' | 'declined' | 'sent';
+  gift: GiftItem;
+}
+
+export interface EvTradeEvent {
+  t: 'trade:event';
+  kind: 'incoming' | 'accepted' | 'declined' | 'cancelled';
+  trade: TradeItem;
+}
+
+export interface EvMarketState {
+  t: 'market:state';
+  listings: MarketListing[];
+  mySold?: MarketListing[];
+}
+
+export interface EvMarketEvent {
+  t: 'market:event';
+  kind: 'sold' | 'bought' | 'cancelled';
+  listing: MarketListing;
+}
+
+export type ChatScope = 'global' | 'room' | 'dm';
+export interface ChatMessage {
+  id: string;
+  scope: ChatScope;
+  roomId: string | null;
+  dmKey: string | null;
+  from: FriendUser;
+  to: FriendUser | null;
+  text: string;
+  createdAt: number;
+}
+
+export interface EvChatMessage {
+  t: 'chat:message';
+  msg: ChatMessage;
+}
+
 export interface EvError {
   t: 'error';
   message?: string;
@@ -97,6 +226,14 @@ export type ServerEvent =
   | EvMatchSync
   | EvWalletGrant
   | EvHelloAck
+  | EvFriendsState
+  | EvPresenceUpdate
+  | EvFriendEvent
+  | EvGiftEvent
+  | EvTradeEvent
+  | EvMarketState
+  | EvMarketEvent
+  | EvChatMessage
   | EvError;
 
 /* ───────────────────────── domain shapes ───────────────────────── */
@@ -137,6 +274,12 @@ export interface RoomState {
   players: RoomPlayer[];
 }
 
+export type TossFace = 'up' | 'down';
+export interface TossState {
+  winner: number | null;
+  results: Array<TossFace | null>;
+}
+
 export interface OnlineMatchPlayer {
   id: string;
   name: string;
@@ -146,10 +289,6 @@ export interface OnlineMatchPlayer {
   bitaLevel: number;
   connected: boolean;
   count: number;
-  /** «Переход» bonus waiting on this player's next smash. */
-  focusBonus?: number;
-  /** «Отбой» penalty waiting on this player's next smash (0…1). */
-  brace?: number;
   collected?: ChipInstance[];
 }
 
@@ -161,21 +300,20 @@ export interface OnlineMatchView {
   players: OnlineMatchPlayer[];
   stackCount: number;
   stack?: ChipInstance[];
+  /** Opening toss state while deciding first player. */
+  toss?: TossState | null;
 }
 
 export interface SmashReport {
+  kind?: 'smash' | 'toss';
   playerIndex: number;
   flipped: ChipInstance[];
   flippedIndices: number[];
   bonus: ChipInstance | null;
   remaining: number;
   outcome: 'flipped' | 'none';
-  /** Special move that produced this pass («двойной удар» yields two). */
-  move?: MoveKind;
-  /** This pass was weakened by the opponent's «отбой». */
-  weakened?: boolean;
-  /** «Точный удар» had to force the flip. */
-  precise?: boolean;
+  flewOff?: number;
+  toss?: TossFace;
 }
 
 export interface MatchResult {
@@ -216,6 +354,18 @@ export interface LeaderboardResponse {
   online: boolean;
 }
 
+export interface FriendsSnapshot {
+  friends: FriendUser[];
+  incoming: FriendRequest[];
+  outgoing: FriendRequest[];
+  online: string[];
+  gifts?: GiftItem[]; // compat (combined)
+  giftsIncoming: GiftItem[];
+  giftsOutgoing: GiftItem[];
+  tradesIncoming: TradeItem[];
+  tradesOutgoing: TradeItem[];
+}
+
 /* ───────────────────────── create-room payload ───────────────────────── */
 
 export interface CreateRoomCfg {
@@ -240,7 +390,7 @@ export interface UpdateRoomCfg {
 export function errorText(code: string | undefined): string {
   switch (code) {
     case 'not_found':
-      return 'Стол не найден';
+      return 'Не найдено';
     case 'in_progress':
       return 'Игра уже идёт';
     case 'finished':
@@ -267,6 +417,48 @@ export function errorText(code: string | undefined): string {
       return 'Сейчас не ваш ход';
     case 'unknown_package':
       return 'Товар не найден';
+    case 'already_friends':
+      return 'Уже в друзьях';
+    case 'already_requested':
+      return 'Заявка уже отправлена';
+    case 'request_not_found':
+      return 'Заявка не найдена';
+    case 'self_action':
+      return 'Нельзя выполнить действие с собой';
+    case 'not_friends':
+      return 'Вы не друзья';
+    case 'gift_not_found':
+      return 'Подарок не найден';
+    case 'trade_not_found':
+      return 'Обмен не найден';
+    case 'invalid_gift':
+      return 'Некорректный подарок';
+    case 'invalid_trade':
+      return 'Некорректный обмен';
+    case 'invalid_listing':
+      return 'Некорректное объявление';
+    case 'invalid_price':
+      return 'Некорректная цена';
+    case 'cannot_buy_own':
+      return 'Нельзя купить своё объявление';
+    case 'not_seller':
+      return 'Вы не продавец';
+    case 'listing_not_found':
+      return 'Объявление не найдено';
+    case 'empty_message':
+      return 'Сообщение пустое';
+    case 'invalid_scope':
+      return 'Некорректный чат';
+    case 'invalid_room':
+      return 'Комната не найдена';
+    case 'invalid_target':
+      return 'Некорректный получатель';
+    case 'not_in_room':
+      return 'Вы не в этой комнате';
+    case 'chat_target_not_found':
+      return 'Пользователь для чата не найден';
+    case 'account_not_found':
+      return 'Аккаунт не найден';
     default:
       return 'Ошибка сервера';
   }

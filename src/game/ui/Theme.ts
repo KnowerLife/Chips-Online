@@ -2,88 +2,92 @@ import type { Rarity } from '../Types';
 
 /**
  * Central palette + typography for all scenes — the single source of truth for
- * the game's "neon arcade" look (Chips / Сотки).
+ * the game's look (CHIPS / Сотки).
  *
- * Design language (refreshed, full UI pass):
- *  - Deep indigo/violet "table" backgrounds with soft neon rim lighting.
- *  - Gold as premium/primary action; cyan/emerald/magenta as energy accents.
- *  - Modern surfaces: glassy panels, clean rounded controls, restrained glow.
- *  - Michroma as display voice (self-hosted), readable body stack fallback.
+ * Design language (yard / sotki-dvor inspired, adapted for play):
+ *  - Warm near-black "yard" backgrounds with subtle grain and restrained glow.
+ *  - Cream typography and lime accent for primary actions and highlights.
+ *  - Purple as secondary accent; muted graphite panels with honest borders.
+ *  - Bold display faces (Dela Gothic One / Oswald) and readable body (Manrope).
  *
  * Numeric entries (0x…) feed Phaser Graphics; string entries ('#…') feed text.
+ * Token names are kept stable for compatibility across scenes/components.
  */
 export const COLORS = {
   /* ── surfaces ───────────────────────────────────────────── */
-  bg: 0x050316,
-  bg0: 0x050316,
-  bg1: 0x0b0624,
-  bg2: 0x140b33,
-  bg3: 0x1f1247,
-  panel: 0x151038,
-  panelAlt: 0x1d1750,
-  panelHi: 0x2a1f66,
-  panelGlass: 0x18124a,
+  bg: 0x0c0c0b,
+  bg0: 0x0c0c0b,
+  bg1: 0x141412,
+  bg2: 0x1a1b17,
+  bg3: 0x23241f,
+  panel: 0x1c1d19,
+  panelAlt: 0x23241f,
+  panelHi: 0x2b2d26,
+  panelGlass: 0x1f201b,
 
   /* ── lines / strokes ────────────────────────────────────── */
-  stroke: 0x3f3278,
-  strokeHi: 0x6b5bc0,
-  strokeGold: 0xf5d97a,
+  stroke: 0x3b3c36,
+  strokeHi: 0x5a5c52,
+  strokeGold: 0xd5ff45,
 
   /* ── accents ────────────────────────────────────────────── */
-  accent: 0xf5d97a,
-  accent2: 0x3ee6a4,
-  accent3: 0x53d7ff,
-  accent4: 0xff6fd6,
+  accent: 0xd5ff45,
+  accent2: 0xb48cff,
+  accent3: 0x7fe37b,
+  accent4: 0xff8f6b,
 
-  goldNum: 0xf5d97a,
-  goldDeep: 0xd4a72c,
-  goldDark: 0x7a5610,
-  emerald: 0x3ee6a4,
-  emeraldDeep: 0x14b87a,
-  emeraldDark: 0x0a5c38,
-  cyan: 0x53d7ff,
-  cyanDeep: 0x1b8fd8,
-  magenta: 0xff6fd6,
-  magentaDeep: 0xc02a94,
-  violet: 0xb47cff,
-  violetDeep: 0x6d35d6,
+  // "gold*" tokens map to the primary lime accent for a cohesive yard look.
+  goldNum: 0xd5ff45,
+  goldDeep: 0x8fb62a,
+  goldDark: 0x465a14,
+  emerald: 0x7fe37b,
+  emeraldDeep: 0x3f8f4a,
+  emeraldDark: 0x1f4a26,
+  cyan: 0x9edcff,
+  cyanDeep: 0x3f7fa8,
+  magenta: 0xff8fdb,
+  magentaDeep: 0xa83a7a,
+  violet: 0xb48cff,
+  violetDeep: 0x6a49b8,
   orange: 0xffb04d,
-  red: 0xff5c6c,
-  redDeep: 0xa32236,
-  redDark: 0x5e0f1c,
+  red: 0xff6b6b,
+  redDeep: 0xb23a3a,
+  redDark: 0x611d1d,
 
   /* ── semantic ───────────────────────────────────────────── */
-  danger: 0xff5c6c,
+  danger: 0xff6b6b,
   warning: 0xffb04d,
-  success: 0x3ee6a4,
+  success: 0x7fe37b,
 
   /* ── text (CSS colours) ─────────────────────────────────── */
-  text: '#f5f3ff',
-  textBright: '#ffffff',
-  dim: '#b3a8de',
-  gold: '#f5d97a',
-  goldText: '#f5d97a',
+  text: '#f6f1e4',
+  textBright: '#fffdf7',
+  dim: '#a39d90',
+  gold: '#d5ff45',
+  goldText: '#d5ff45',
 } as const;
 
 /** String (text-style) colours. */
 export const TEXT_COLORS = {
-  green: '#4dff9d',
-  red: '#ff7a7a',
-  gold: '#f7d774',
-  blue: '#7fc4ff',
-  violet: '#c39bff',
-  cyan: '#4fd6ff',
-  magenta: '#ff8fdb',
+  green: '#8ef08a',
+  red: '#ff8a8a',
+  gold: '#d5ff45',
+  blue: '#9edcff',
+  violet: '#c7a6ff',
+  cyan: '#9edcff',
+  magenta: '#ff9fe3',
 };
 
 /**
- * Display face first (Michroma — self-hosted woff2 in `/public/fonts`,
- * loaded via BootScene before any text renders), then the body stack.
- * Design rule (design-review / frontend-design): no default font stacks as
- * the display voice — a distinctive face leads, body stays readable.
+ * Display face first, then body stack. Fonts are loaded from Google Fonts in
+ * index.html; fallbacks keep the UI readable if loading is delayed/offline.
  */
 export const FONT_FAMILY =
-  '"Michroma", "Trebuchet MS", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
+  '"Manrope", "Trebuchet MS", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif';
+
+/** Strong display face for big headings/titles. */
+export const DISPLAY_FONT_FAMILY =
+  '"Dela Gothic One", "Oswald", "Impact", "Arial Black", sans-serif';
 
 /* ───────────────────────── colour helpers ───────────────────────── */
 

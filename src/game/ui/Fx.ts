@@ -15,8 +15,8 @@ import { getSettings } from '../systems/Settings';
 /* ───────────────────────── background ───────────────────────── */
 
 /**
- * Paint an animated casino background: a purple nebula gradient, slow-drifting
- * glow orbs, faint floating chip glyphs and a vignette. Returns nothing — the
+ * Paint an atmospheric "yard" background: warm near-black gradient, subtle lime
+ * and purple glows, faint grain specks and chip marks. Returns nothing — the
  * objects live on the scene and are cleaned up automatically.
  */
 export function installBackground(scene: Phaser.Scene, opts: { chips?: boolean } = {}): void {
@@ -28,23 +28,23 @@ export function installBackground(scene: Phaser.Scene, opts: { chips?: boolean }
   g.fillGradientStyle(COLORS.bg1, COLORS.bg0, COLORS.bg2, COLORS.bg0, 1);
   g.fillRect(0, 0, W, H);
 
-  // Corner glows.
-  const glowA = scene.add.image(W * 0.2, H * 0.12, 'glow');
-  glowA.setTint(COLORS.violetDeep).setAlpha(0.5).setScale(6).setDepth(-99);
-  const glowB = scene.add.image(W * 0.85, H * 0.3, 'glow');
-  glowB.setTint(COLORS.cyanDeep).setAlpha(0.3).setScale(5).setDepth(-99);
-  const glowC = scene.add.image(W * 0.5, H * 0.95, 'glow');
-  glowC.setTint(COLORS.magentaDeep).setAlpha(0.28).setScale(7).setDepth(-99);
+  // Subtle accent glows.
+  const glowA = scene.add.image(W * 0.78, H * 0.08, 'glow');
+  glowA.setTint(COLORS.goldNum).setAlpha(0.16).setScale(6.5).setDepth(-99);
+  const glowB = scene.add.image(W * 0.18, H * 0.82, 'glow');
+  glowB.setTint(COLORS.violet).setAlpha(0.14).setScale(5.5).setDepth(-99);
+  const glowC = scene.add.image(W * 0.5, H * 0.45, 'glow');
+  glowC.setTint(0xffffff).setAlpha(0.04).setScale(8).setDepth(-99);
 
   for (const [orb, dur, dist] of [
-    [glowA, 5200, 26],
-    [glowB, 6400, 34],
-    [glowC, 7800, 22],
+    [glowA, 7000, 18],
+    [glowB, 8200, 22],
+    [glowC, 9800, 14],
   ] as const) {
     scene.tweens.add({
       targets: orb,
       y: orb.y + dist,
-      alpha: orb.alpha * 0.6,
+      alpha: orb.alpha * 0.7,
       duration: dur,
       yoyo: true,
       repeat: -1,
@@ -52,25 +52,35 @@ export function installBackground(scene: Phaser.Scene, opts: { chips?: boolean }
     });
   }
 
+  // Faint grain specks for texture.
+  const specks = scene.add.graphics().setDepth(-98).setAlpha(0.06);
+  for (let i = 0; i < 220; i++) {
+    const x = Phaser.Math.Between(0, W);
+    const y = Phaser.Math.Between(0, H);
+    const a = Phaser.Math.FloatBetween(0.08, 0.28);
+    specks.fillStyle(0xf6f1e4, a);
+    specks.fillRect(x, y, 1, 1);
+  }
+
   // Faint floating chip glyphs.
-  if (opts.chips !== false && scene.textures.exists('glow')) {
-    const glyphs = ['◉', '◎', '●', '⬤', '✦', '◆'];
-    const tints = [COLORS.goldNum, COLORS.cyan, COLORS.violet, COLORS.emerald, COLORS.magenta];
-    for (let i = 0; i < 14; i++) {
+  if (opts.chips !== false) {
+    const glyphs = ['◉', '◎', '●', '⬤', '✦'];
+    const tints = [COLORS.goldNum, COLORS.violet, COLORS.emerald, 0xf6f1e4];
+    for (let i = 0; i < 10; i++) {
       const t = scene.add
         .text(Phaser.Math.Between(0, W), Phaser.Math.Between(0, H), Phaser.Math.RND.pick(glyphs), {
           fontFamily: FONT_FAMILY,
-          fontSize: `${Phaser.Math.Between(18, 46)}px`,
+          fontSize: `${Phaser.Math.Between(16, 34)}px`,
           color: css(Phaser.Math.RND.pick(tints)),
         })
         .setOrigin(0.5)
-        .setAlpha(Phaser.Math.FloatBetween(0.04, 0.12))
+        .setAlpha(Phaser.Math.FloatBetween(0.03, 0.09))
         .setDepth(-98);
       scene.tweens.add({
         targets: t,
-        y: t.y - Phaser.Math.Between(60, 160),
-        angle: Phaser.Math.Between(-40, 40),
-        duration: Phaser.Math.Between(9000, 18000),
+        y: t.y - Phaser.Math.Between(40, 120),
+        angle: Phaser.Math.Between(-30, 30),
+        duration: Phaser.Math.Between(10000, 18000),
         yoyo: true,
         repeat: -1,
         ease: 'Sine.easeInOut',
@@ -79,12 +89,11 @@ export function installBackground(scene: Phaser.Scene, opts: { chips?: boolean }
     }
   }
 
-  // Top + bottom vignette for depth.
+  // Vignette for depth.
   const vig = scene.add.graphics().setDepth(-97);
-  vig.fillGradientStyle(0x000000, 0x000000, 0x000000, 0x000000, 0);
-  vig.fillStyle(0x000000, 0.35);
+  vig.fillStyle(0x000000, 0.28);
   vig.fillRect(0, 0, W, 90);
-  vig.fillRect(0, H - 110, W, 110);
+  vig.fillRect(0, H - 120, W, 120);
 }
 
 /* ───────────────────────── particles ───────────────────────── */
@@ -376,7 +385,7 @@ export function makeScroll(
 
 /* ───────────────────────── small shared bits ───────────────────────── */
 
-export const TEXT_GOLD = '#f7d774';
+export const TEXT_GOLD = '#d5ff45';
 
 /** Quality tier → accent colour for the "hot streak / combo" meter. */
 export { heatColor } from './Theme';

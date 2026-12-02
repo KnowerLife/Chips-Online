@@ -14,16 +14,12 @@ import {
   createMatch,
   collectSummary,
   pickAiFocus,
-  pickAiMove,
   pickAiPower,
   playTurn,
   ranking,
   winners,
 } from './engine.mjs';
 import { AI } from './gamedata.mjs';
-
-/** Moves a client is allowed to ask for. */
-const MOVE_KINDS = new Set(['normal', 'precise', 'brace', 'double']);
 
 const ROOM_ID_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const EMPTY_ROOM_TTL_MS = 60_000;
@@ -105,8 +101,9 @@ export class RoomManager {
 
   listRooms() {
     return [...this.rooms.values()]
-      .filter((r) => r.isPublic && r.status !== 'finished' && r.players.size < r.maxPlayers)
-      .sort((a, b) => b.createdAt - a.createdAt)
+      // Lobby shows joinable open tables (waiting), with or without password.
+      .filter((r) => r.isPublic && r.status === 'waiting' && r.players.size < r.maxPlayers)
+      .sort((a, b) => b.updatedAt - a.createdAt)
       .map(publicSummary);
   }
 
@@ -300,22 +297,39 @@ export class RoomManager {
       bitaId: p.bitaId,
       bitaLevel: p.bitaLevel ?? 1,
     }));
-    // Start on a human turn so a table never opens on a bot's move.
+    // Start on a human turn so a table never opens on a bot's move (for >2p / no-toss).
     const humanIdx = players.map((p, i) => (p.isBot ? -1 : i)).filter((i) => i >= 0);
-    const firstPlayerIndex = humanIdx.length
+    const withToss = players.length === 2;
+    const forceFirst = !withToss && humanIdx.length
       ? humanIdx[Math.floor(Math.random() * humanIdx.length)]
-      : 0;
-    room.match = createMatch({ stake: room.stake, players, seed, firstPlayerIndex });
+      : (!withToss ? 0 : undefined);
+    room.match = createMatch({
+      stake: room.stake,
+      players,
+      seed,
+      ...(forceFirst !== undefined ? { firstPlayerIndex: forceFirst } : {}),
+      withToss,
+    });
     room.status = 'playing';
     room.result = null;
     room.lastActivity = Date.now();
+
+    // Auto-play opening bot toss/action(s) so a human never waits on a bot at start.
+    let guard = 0;
+    while (room.match.status === 'active' && room.match.players[room.match.current].isBot && guard++ < MAX_PLAYERS * 4) {
+      const botIndex = room.match.current;
+      const botPm = pickAiPower(room.match.rng, AI.SKILL);
+      const botFocus = pickAiFocus(room.match, botIndex, room.match.rng, AI.SKILL, botPm);
+      playTurn(room.match, { powerMultiplier: botPm, focus: botFocus });
+    }
+
     const payload = serializeMatch(room.match);
     this._broadcast(room, { t: 'match:start', roomId: room.id, match: payload });
     this.pushLobby();
     return { ok: true };
   }
 
-  smash(clientId, roomId, powerMultiplier, focus, move) {
+  smash(clientId, roomId, powerMultiplier, focus, _move) {
     const room = this.rooms.get(roomId);
     if (!room) return { error: 'not_found' };
     if (!room.match || room.match.status !== 'active') return { error: 'not_active' };
@@ -325,18 +339,14 @@ export class RoomManager {
 
     const pm = clampNum(powerMultiplier, 0.5, 1.85, 1.0);
     const fc = focus === undefined || focus === null ? undefined : clampNum(focus, 0, 1, 0.5);
-    const mv = MOVE_KINDS.has(move) ? move : 'normal';
-    const reports = playTurn(room.match, { powerMultiplier: pm, focus: fc, move: mv }).reports;
+    const reports = playTurn(room.match, { powerMultiplier: pm, focus: fc }).reports;
     // Auto-play any following bot turns so humans never wait on bots.
     let guard = 0;
-    while (room.match.status === 'active' && room.match.players[room.match.current].isBot && guard++ < MAX_PLAYERS) {
+    while (room.match.status === 'active' && room.match.players[room.match.current].isBot && guard++ < MAX_PLAYERS * 4) {
       const botIndex = room.match.current;
       const botPm = pickAiPower(room.match.rng, AI.SKILL);
       const botFocus = pickAiFocus(room.match, botIndex, room.match.rng, AI.SKILL, botPm);
-      const botMove = pickAiMove(room.match, botIndex, room.match.rng);
-      reports.push(
-        ...playTurn(room.match, { powerMultiplier: botPm, focus: botFocus, move: botMove }).reports,
-      );
+      reports.push(...playTurn(room.match, { powerMultiplier: botPm, focus: botFocus }).reports);
     }
     room.lastActivity = Date.now();
     this._broadcast(room, {
@@ -464,12 +474,11 @@ export function serializeMatch(match, compact = false) {
       bitaLevel: p.bitaLevel ?? 1,
       connected: p.connected,
       count: p.collected.length,
-      focusBonus: p.focusBonus || 0,
-      brace: p.brace || 0,
       collected: compact ? undefined : p.collected,
     })),
     stackCount: match.stack.length,
     stack: compact ? undefined : match.stack,
+    ...(match.toss ? { toss: match.toss } : {}),
   };
   return base;
 }

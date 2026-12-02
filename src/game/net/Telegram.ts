@@ -68,8 +68,8 @@ export function initTelegram(): void {
   try {
     app.ready();
     app.expand();
-    app.setHeaderColor('#06031a');
-    app.setBackgroundColor('#06031a');
+    app.setHeaderColor('#0c0c0b');
+    app.setBackgroundColor('#0c0c0b');
     app.enableClosingConfirmation?.();
   } catch {
     /* older SDKs — ignore */

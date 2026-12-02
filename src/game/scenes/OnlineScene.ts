@@ -111,7 +111,7 @@ export class OnlineScene extends Phaser.Scene {
   private updateStatusPill(): void {
     if (!this.statusText || !this.statusText.active) return;
     const map = { idle: '● нет связи', connecting: '● подключение…', online: '● онлайн', offline: '● офлайн' } as const;
-    const color = this.status === 'online' ? '#35e07f' : this.status === 'connecting' ? '#f7d774' : '#ff7a7a';
+    const color = this.status === 'online' ? '#7fe37b' : this.status === 'connecting' ? '#d5ff45' : '#ff6b6b';
     this.statusText.setText(map[this.status]).setColor(color);
   }
 
@@ -396,7 +396,7 @@ export class OnlineScene extends Phaser.Scene {
    */
   private openDialog(height: number): DialogApi {
     this.dialog?.close();
-    const backdrop = this.add.rectangle(W / 2, H / 2, W, H, 0x05030f, 0.82).setDepth(2000).setInteractive();
+    const backdrop = this.add.rectangle(W / 2, H / 2, W, H, 0x090908, 0.84).setDepth(2000).setInteractive();
     const root = this.add.container(W / 2, H / 2).setDepth(2010);
     root.add(
       panel(this, 0, 0, W - 40, height, COLORS.panel, 24, { glow: COLORS.violetDeep, rim: COLORS.strokeGold, rimAlpha: 0.5 }),

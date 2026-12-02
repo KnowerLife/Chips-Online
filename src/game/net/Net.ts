@@ -6,7 +6,7 @@ import type {
   ServerEvent,
   UpdateRoomCfg,
 } from './Protocol';
-import type { MoveKind } from '../Types';
+/* asset-aligned: no special moves */
 import { clientId as getClientId, initData as tgInitData } from './Telegram';
 
 /**
@@ -270,14 +270,95 @@ export class Net {
     roomId: string,
     powerMultiplier: number,
     focus?: number,
-    move?: MoveKind,
+    _move?: unknown,
   ): Promise<Record<string, unknown>> {
-    return this.send('match:smash', { roomId, powerMultiplier, focus, move });
+    return this.send('match:smash', { roomId, powerMultiplier, focus });
   }
 
   /** Publish the local collection score to the global leaderboard. */
   submitScore(chips: number, wins: number): Promise<Record<string, unknown>> {
     return this.send('leaderboard:submit', { chips, wins });
+  }
+
+  /* ───────────────────────── friends / social ───────────────────────── */
+
+  friendsSync(): Promise<Record<string, unknown>> {
+    return this.send('friends:sync');
+  }
+  presenceQuery(accountIds: string[]): Promise<Record<string, unknown>> {
+    return this.send('presence:query', { accountIds });
+  }
+  friendRequest(to: { toAccountId?: string; toName?: string; toQuery?: string; toTag?: string }): Promise<Record<string, unknown>> {
+    return this.send('friend:request', to);
+  }
+  friendRespond(requestId: string, accept: boolean): Promise<Record<string, unknown>> {
+    return this.send('friend:respond', { requestId, accept });
+  }
+  friendCancel(requestId: string): Promise<Record<string, unknown>> {
+    return this.send('friend:cancel', { requestId });
+  }
+  friendRemove(accountId: string): Promise<Record<string, unknown>> {
+    return this.send('friend:remove', { accountId });
+  }
+  giftSend(toAccountId: string, toName: string, payload: { coins?: number; chips?: Array<{ defId: string; count: number }>; message?: string }): Promise<Record<string, unknown>> {
+    return this.send('gift:send', { toAccountId, toName, payload, toQuery: toName || toAccountId });
+  }
+  giftClaim(giftId: string): Promise<Record<string, unknown>> {
+    return this.send('gift:claim', { giftId });
+  }
+  giftDecline(giftId: string): Promise<Record<string, unknown>> {
+    return this.send('gift:decline', { giftId });
+  }
+  tradeCreate(toAccountId: string, toName: string, payload: { giveCoins?: number; giveChips?: Array<{ defId: string; count: number }>; wantCoins?: number; wantChips?: Array<{ defId: string; count: number }>; message?: string }): Promise<Record<string, unknown>> {
+    return this.send('trade:create', { toAccountId, toName, payload, toQuery: toName || toAccountId });
+  }
+  tradeAccept(tradeId: string): Promise<Record<string, unknown>> {
+    return this.send('trade:accept', { tradeId });
+  }
+  tradeDecline(tradeId: string): Promise<Record<string, unknown>> {
+    return this.send('trade:decline', { tradeId });
+  }
+  tradeCancel(tradeId: string): Promise<Record<string, unknown>> {
+    return this.send('trade:cancel', { tradeId });
+  }
+
+  /* ───────────────────────── marketplace ───────────────────────── */
+
+  marketSync(): Promise<Record<string, unknown>> {
+    return this.send('market:sync');
+  }
+  marketCreate(payload: { type: 'chip' | 'bita'; item: { defId: string; count: number } | { bitaId: string; level: number }; price: number }): Promise<Record<string, unknown>> {
+    return this.send('market:create', payload);
+  }
+  marketBuy(listingId: string): Promise<Record<string, unknown>> {
+    return this.send('market:buy', { listingId });
+  }
+  marketCancel(listingId: string): Promise<Record<string, unknown>> {
+    return this.send('market:cancel', { listingId });
+  }
+  marketAck(listingIds: string[]): Promise<Record<string, unknown>> {
+    return this.send('market:ack', { listingIds });
+  }
+
+  /* ───────────────────────── chat ───────────────────────── */
+
+  chatSend(payload: { scope: 'global' | 'room' | 'dm'; text: string; roomId?: string; toQuery?: string; toAccountId?: string; to?: string; toTag?: string; toName?: string }): Promise<Record<string, unknown>> {
+    return this.send('chat:send', payload);
+  }
+  chatHistory(payload: { scope: 'global' | 'room' | 'dm'; roomId?: string; withQuery?: string; withAccountId?: string; with?: string; withTag?: string; withName?: string; limit?: number }): Promise<Record<string, unknown>> {
+    return this.send('chat:history', payload);
+  }
+
+  /* ───────────────────────── profiles / privacy ───────────────────────── */
+
+  profileSync(payload: { privacy?: Record<string, string>; profile?: Record<string, unknown> }): Promise<Record<string, unknown>> {
+    return this.send('profile:sync', payload);
+  }
+  profileGet(query: { accountId?: string; query?: string; tag?: string; name?: string }): Promise<Record<string, unknown>> {
+    return this.send('profile:get', query);
+  }
+  profilePrivacy(privacy: Record<string, string>): Promise<Record<string, unknown>> {
+    return this.send('profile:privacy', { privacy });
   }
 
   /* ───────────────────────── shop ───────────────────────── */

@@ -1,7 +1,7 @@
 import Phaser from 'phaser';
-import { ECONOMY, GAME_HEIGHT, GAME_WIDTH, SCENE_KEYS, STAKE_OPTIONS } from '../Constants';
+import { GAME_HEIGHT, GAME_WIDTH, SCENE_KEYS, STAKE_OPTIONS } from '../Constants';
 import { session } from '../State';
-import { COLORS, FONT_FAMILY, TEXT_COLORS, lighten } from '../ui/Theme';
+import { COLORS, DISPLAY_FONT_FAMILY, FONT_FAMILY, TEXT_COLORS, lighten } from '../ui/Theme';
 import { Button, ChipToken, label, modal, panel, toast, type Modal } from '../ui/Widgets';
 import {
   burst,
@@ -20,7 +20,7 @@ import { getBita } from '../data/Bitas';
 import { CHIPS, getChip } from '../data/Chips';
 import { uniqueChips } from '../systems/Economy';
 import { getSettings, toggleMuted, updateSettings, cycleUiSize, type UiSize } from '../systems/Settings';
-import { claimDaily, spinWheel, type WheelPrize } from '../systems/Progression';
+import { claimDaily, getLoginCalendarView, spinWheel, type DailyResult, type WheelPrize } from '../systems/Progression';
 import { claimQuest, questViews, questSummary } from '../systems/Quests';
 import { ACHIEVEMENTS } from '../data/Achievements';
 import { net } from '../net/Net';
@@ -64,35 +64,38 @@ export class MenuScene extends Phaser.Scene {
   private buildTitle(): void {
     const cx = GAME_WIDTH / 2;
 
-    glowSprite(this, cx, 78, COLORS.goldNum, 3.2, 0.22).setDepth(-1);
-    glowSprite(this, cx, 78, COLORS.violetDeep, 4.2, 0.08).setDepth(-1);
+    glowSprite(this, cx, 82, COLORS.goldNum, 3.0, 0.12).setDepth(-1);
+    glowSprite(this, cx, 92, COLORS.violet, 3.4, 0.08).setDepth(-1);
 
     const title = this.add
-      .text(cx, 74, 'CHIPS', {
-        fontFamily: FONT_FAMILY,
-        fontSize: '60px',
+      .text(cx, 72, 'CHIPS', {
+        fontFamily: DISPLAY_FONT_FAMILY,
+        fontSize: '64px',
         color: COLORS.gold,
         fontStyle: 'bold',
-        letterSpacing: 4,
+        letterSpacing: 2,
       })
       .setOrigin(0.5)
       .setDepth(10);
-    title.setStroke('#2a1a08', 7);
-    title.setShadow(0, 4, '#00000088', 10, true, true);
+    title.setStroke('#141412', 8);
+    title.setShadow(0, 5, '#000000cc', 10, true, true);
 
     this.tweens.add({
       targets: title,
-      scaleX: 1.02,
-      scaleY: 1.03,
-      duration: 1800,
+      scaleX: 1.015,
+      scaleY: 1.02,
+      duration: 2200,
       yoyo: true,
       repeat: -1,
       ease: 'Sine.easeInOut',
     });
     popIn(this, title, 0);
 
-    const sub = label(this, cx, 118, 'сотки · фишки · кэпсы', 13, COLORS.dim);
-    sub.setAlpha(0.95);
+    const kicker = label(this, cx, 116, 'ТВОЙ ДВОР · ТВОИ ФИШКИ', 11, COLORS.dim);
+    kicker.setLetterSpacing(1.5);
+    kicker.setAlpha(0.95);
+    const sub = label(this, cx, 136, 'сотки · кэпсы · коллекция', 13, COLORS.text);
+    sub.setAlpha(0.9);
   }
 
   /* ───────────────────────── HUD ───────────────────────── */
@@ -103,10 +106,10 @@ export class MenuScene extends Phaser.Scene {
     const y = 178;
     const h = 94;
 
-    panel(this, cx, y, w, h, COLORS.panel, 22, {
-      glow: COLORS.violetDeep,
-      rim: COLORS.goldNum,
-      rimAlpha: 0.35,
+    panel(this, cx, y, w, h, COLORS.panel, 20, {
+      glow: COLORS.goldNum,
+      rim: COLORS.strokeGold,
+      rimAlpha: 0.3,
     });
 
     // Coin + balance.
@@ -173,12 +176,12 @@ export class MenuScene extends Phaser.Scene {
     const full = GAME_WIDTH - 40;
 
     glowSprite(this, cx, 306, COLORS.goldNum, 2.2, 0.2).setDepth(5);
-    const play = new Button(this, cx, 306, '🎯  ИГРАТЬ', () => this.openStakeDialog(), {
+    const play = new Button(this, cx, 314, '🎯  ИГРАТЬ', () => this.openStakeDialog(), {
       width: full,
-      height: 82,
+      height: 84,
       variant: 'gold',
       fontSize: 26,
-      radius: 22,
+      radius: 18,
       glow: true,
     });
     play.setDepth(20);
@@ -189,18 +192,18 @@ export class MenuScene extends Phaser.Scene {
     const lx = cx - half / 2 - gap / 2;
     const rx = cx + half / 2 + gap / 2;
 
-    new Button(this, lx, 404, '🎒  Коллекция', () => this.scene.start(SCENE_KEYS.COLLECTION), { width: half, height: 58, variant: 'cyan', fontSize: 15 });
-    new Button(this, rx, 404, '🏪  Маркет', () => this.scene.start(SCENE_KEYS.MARKET), { width: half, height: 58, variant: 'magenta', fontSize: 15 });
-    new Button(this, lx, 476, '🏆  Рейтинг', () => this.scene.start(SCENE_KEYS.LEADERBOARD), { width: half, height: 58, variant: 'ghost', fontSize: 15 });
-    new Button(this, rx, 476, '🏅  Достижения', () => this.openAchievements(), { width: half, height: 58, variant: 'ghost', fontSize: 15 });
+    new Button(this, lx, 414, '🎒  Коллекция', () => this.scene.start(SCENE_KEYS.COLLECTION), { width: half, height: 58, variant: 'ghost', fontSize: 15 });
+    new Button(this, rx, 414, '🏪  Маркет', () => this.scene.start(SCENE_KEYS.MARKET), { width: half, height: 58, variant: 'ghost', fontSize: 15 });
+    new Button(this, lx, 486, '🏆  Рейтинг', () => this.scene.start(SCENE_KEYS.LEADERBOARD), { width: half, height: 58, variant: 'ghost', fontSize: 15 });
+    new Button(this, rx, 486, '🏅  Достижения', () => this.openAchievements(), { width: half, height: 58, variant: 'ghost', fontSize: 15 });
 
     // Multiplayer entry point — the "ИГРЫ ОНЛАЙН" lobby.
-    const online = new Button(this, cx, 548, '🌐   ИГРЫ ОНЛАЙН', () => this.scene.start(SCENE_KEYS.ONLINE), {
+    const online = new Button(this, cx, 558, '🌐   ИГРЫ ОНЛАЙН', () => this.scene.start(SCENE_KEYS.ONLINE), {
       width: full,
       height: 60,
       variant: 'success',
       fontSize: 18,
-      glow: true,
+      glow: false,
     });
     online.pulse();
   }
@@ -212,7 +215,7 @@ export class MenuScene extends Phaser.Scene {
     const gap = 12;
     const full = GAME_WIDTH - 40;
     const cardW = (full - gap * 2) / 3;
-    const y = 664;
+    const y = 672;
     const h = 116;
 
     this.dailySub = this.casinoCard(cx - cardW - gap, y, cardW, h, {
@@ -225,7 +228,7 @@ export class MenuScene extends Phaser.Scene {
     this.casinoCard(cx, y, cardW, h, {
       title: 'КОЛЕСО',
       icon: '🎡',
-      sub: `джекпот ×100 · ${ECONOMY.WHEEL_PRICE}🪙`,
+      sub: '1 спин в день · бесплатно',
       accent: COLORS.magentaDeep,
       onClick: () => this.doWheel(),
     });
@@ -255,14 +258,9 @@ export class MenuScene extends Phaser.Scene {
   }
 
   private dailySubText(): string {
-    const stats = session.profile.stats;
-    const elapsed = Date.now() - stats.lastDaily;
-    const DAY = 24 * 60 * 60 * 1000;
-    if (stats.lastDaily > 0 && elapsed < DAY) {
-      const h = Math.max(0, Math.floor((DAY - elapsed) / 3_600_000));
-      return `серия ${stats.dailyStreak} · через ${h}ч`;
-    }
-    return `серия ${stats.dailyStreak} · готово!`;
+    const cal = getLoginCalendarView(session.profile);
+    if (!cal.canClaim) return `календарь ${cal.index}/30 · завтра`;
+    return `день ${cal.nextDay}/30 · готово!`;
   }
 
   private casinoCard(
@@ -414,59 +412,79 @@ export class MenuScene extends Phaser.Scene {
     const res = claimDaily(session.profile, session.rng);
     session.save();
     if (!res.ok) {
-      const h = Math.floor(res.waitMs / 3_600_000);
-      const m = Math.floor((res.waitMs % 3_600_000) / 60_000);
+      const h = Math.floor((res.waitMs || 0) / 3_600_000);
+      const m = Math.floor(((res.waitMs || 0) % 3_600_000) / 60_000);
       audio.error();
-      this.showToast(`Следующая награда через ${h}ч ${m}мин`, COLORS.cyanDeep);
+      this.showToast(`Новый подарок через ${h}ч ${m}мин`, COLORS.cyanDeep);
       return;
     }
     audio.coin();
     this.refreshHud();
     this.dailySub?.setText(this.dailySubText());
-    this.showDailyModal(res.reward, res.streak);
+    this.showDailyModal(res);
   }
 
-  private showDailyModal(reward: number, streak: number): void {
-    const { root, close } = modal(this, 'ЕЖЕДНЕВНЫЙ БОНУС', { height: 520 });
+  private showDailyModal(res: DailyResult): void {
+    const { root, close } = modal(this, 'ПОДАРОК КАЖДЫЙ ДЕНЬ', { height: 580 });
+    const day = res.day ?? 1;
 
-    root.add(label(this, 0, -174, `🔥  Серия: ${streak} дн.`, 15, COLORS.gold));
+    root.add(label(this, 0, -196, res.welcomeBack ? 'С возвращением!' : 'Подарок каждый день', 16, COLORS.gold));
+    root.add(label(this, 0, -172, `🎁  День ${day} из 30`, 18, COLORS.text));
+    root.add(label(this, 0, -146, res.expiredReset ? 'Предыдущий календарь закрылся — начат новый.' : 'Пропуск дня не сжигает прогресс · цикл 45 дней', 11, COLORS.dim));
 
-    // 7-day streak strip.
-    const days = 7;
-    const cy = -72;
-    for (let i = 0; i < days; i++) {
-      const dx = (i - (days - 1) / 2) * 52;
-      const done = i < Math.min(streak, days);
+    // 30-day progress strip (10x3 mini blocks)
+    const cols = 10;
+    const cellW = 34;
+    const cellH = 18;
+    const gap = 6;
+    const startX = -((cols - 1) * (cellW + gap)) / 2;
+    const startY = -100;
+    const claimedCount = res.completedCycle ? 30 : day; // day just claimed
+    for (let i = 0; i < 30; i++) {
+      const r = Math.floor(i / cols);
+      const c = i % cols;
+      const x = startX + c * (cellW + gap);
+      const y = startY + r * (cellH + gap);
+      const done = i < claimedCount;
+      const isCurrent = i === claimedCount - 1;
       const g = this.add.graphics();
-      g.fillStyle(done ? COLORS.emeraldDeep : COLORS.panelAlt, 1);
-      g.fillRoundedRect(dx - 22, cy - 28, 44, 56, 12);
-      g.lineStyle(2, done ? lighten(COLORS.emeraldDeep, 0.4) : COLORS.stroke, 0.9);
-      g.strokeRoundedRect(dx - 22, cy - 28, 44, 56, 12);
+      g.fillStyle(done ? (isCurrent ? COLORS.goldDeep : COLORS.emeraldDeep) : COLORS.panelAlt, 1);
+      g.fillRoundedRect(x - cellW / 2, y - cellH / 2, cellW, cellH, 6);
+      g.lineStyle(1.5, done ? lighten(isCurrent ? COLORS.goldDeep : COLORS.emeraldDeep, 0.35) : COLORS.stroke, 0.9);
+      g.strokeRoundedRect(x - cellW / 2, y - cellH / 2, cellW, cellH, 6);
       root.add(g);
-      root.add(label(this, dx, cy - 8, `${i + 1}`, 12, done ? COLORS.text : COLORS.dim));
-      root.add(label(this, dx, cy + 12, done ? '✓' : '·', 14, done ? COLORS.gold : COLORS.dim));
     }
+    root.add(label(this, 0, -28, `Прогресс: ${claimedCount}/30${res.completedCycle ? ' · новый цикл завтра' : ''}`, 12, '#5dd9ff'));
 
-    // Reward reveal box.
+    // Reward reveal box
     const rewardY = 46;
     const box = this.add.graphics();
     box.fillGradientStyle(lighten(COLORS.goldDeep, 0.25), COLORS.goldDeep, COLORS.goldDark, COLORS.goldDark, 1);
-    box.fillRoundedRect(-110, rewardY - 36, 220, 72, 16);
+    box.fillRoundedRect(-150, rewardY - 42, 300, 84, 16);
     box.lineStyle(2, COLORS.goldNum, 0.9);
-    box.strokeRoundedRect(-110, rewardY - 36, 220, 72, 16);
+    box.strokeRoundedRect(-150, rewardY - 42, 300, 84, 16);
     root.add(box);
-    const rText = label(this, 0, rewardY, `+${reward}  🪙`, 26, COLORS.text);
+
+    const parts: string[] = [];
+    if (res.coins) parts.push(`+${res.coins} 🪙`);
+    if (res.packs) parts.push(`+${res.packs} ${res.packs === 1 ? 'пак' : (res.packs >= 2 && res.packs <= 4 ? 'пака' : 'паков')}`);
+    if (!parts.length && res.chipsGranted) parts.push(`+${res.chipsGranted} фишек`);
+    if (res.bonusPacks) parts.push(`+${res.bonusPacks} бонус новичка`);
+    const rText = label(this, 0, rewardY - 8, parts.join('  ·  ') || 'Подарок получен', 20, COLORS.text);
     rText.setShadow(0, 3, '#000000aa', 5);
     root.add(rText);
+    if (res.chipsGranted) {
+      root.add(label(this, 0, rewardY + 18, `Фишек в коллекцию: ${res.chipsGranted}`, 11, COLORS.dim));
+    }
 
-    const sub = label(this, 0, 108, 'Приходи каждый день за наградой', 11, COLORS.dim);
-    sub.setWordWrapWidth(360, false);
+    const sub = label(this, 0, 116, res.completedCycle ? 'Календарь собран! Завтра начнётся новый.' : 'После 30-го дня начнётся новый календарь (45 дней на цикл)', 11, COLORS.dim);
+    sub.setWordWrapWidth(380, false);
     root.add(sub);
 
     burst(this, GAME_WIDTH / 2, GAME_HEIGHT / 2 + rewardY, { count: 26, color: COLORS.goldNum, speed: 260, depth: 2400 });
     coinRain(this, 18, 2400);
 
-    root.add(new Button(this, 0, 170, 'ЗАБРАТЬ', () => close(), { width: 220, height: 52, variant: 'gold' }));
+    root.add(new Button(this, 0, 178, 'ЗАБРАТЬ', () => close(), { width: 220, height: 52, variant: 'gold' }));
   }
 
   /* ───────────────────────── wheel ───────────────────────── */
@@ -476,7 +494,9 @@ export class MenuScene extends Phaser.Scene {
     session.save();
     if (!res.ok || !res.prize) {
       audio.error();
-      this.showToast(`Нужно ${ECONOMY.WHEEL_PRICE} фишек для прокрута`, COLORS.redDeep);
+      const h = Math.floor((res.waitMs || 0) / 3_600_000);
+      const m = Math.floor(((res.waitMs || 0) % 3_600_000) / 60_000);
+      this.showToast(res.waitMs ? `Новый спин через ${h}ч ${m}мин` : 'Колесо пока недоступно', COLORS.cyanDeep);
       return;
     }
     this.refreshHud();
@@ -486,16 +506,16 @@ export class MenuScene extends Phaser.Scene {
   private showWheelModal(prize: WheelPrize): void {
     const { root, close } = modal(this, 'КОЛЕСО ФОРТУНЫ', { height: 640 });
 
-    const labels = ['10 🪙', '20 🪙', '⭐', '50 🪙', '💎', '10 🪙', '🐉', '20 🪙'];
+    const labels = ['ПУСТО', '1 пак', 'ПУСТО', '3 пака', 'ПУСТО', '1 пак', '10 паков', 'ПУСТО'];
     const colors = [
+      COLORS.panelAlt,
       COLORS.violetDeep,
+      COLORS.panelAlt,
       COLORS.cyanDeep,
+      COLORS.panelAlt,
       COLORS.emeraldDeep,
-      COLORS.magentaDeep,
       COLORS.goldDark,
-      COLORS.violetDeep,
-      COLORS.redDeep,
-      COLORS.cyanDeep,
+      COLORS.panelAlt,
     ];
     const segs = labels.length;
     const R = 118;
@@ -528,7 +548,7 @@ export class MenuScene extends Phaser.Scene {
       const t = this.add
         .text(Math.cos(mid) * R * 0.62, Math.sin(mid) * R * 0.62, labels[i], {
           fontFamily: FONT_FAMILY,
-          fontSize: '11px',
+          fontSize: labels[i].length > 5 ? '10px' : '11px',
           color: '#ffffff',
           fontStyle: 'bold',
           align: 'center',
@@ -551,17 +571,23 @@ export class MenuScene extends Phaser.Scene {
     root.add(ptr);
 
     // Map the (already rolled) prize onto a matching visual segment.
-    let target = 1;
-    if (prize.kind === 'chip') target = 6;
-    else if (prize.amount >= 100) target = 4;
-    else if (prize.amount >= 50) target = 3;
-    else if (prize.amount >= 20) target = 1;
-    else target = 0;
+    let target = 0;
+    if (prize.kind === 'packs') {
+      if (prize.packs >= 10) target = 6;
+      else if (prize.packs >= 3) target = 3;
+      else target = 1;
+    } else if (prize.kind === 'nothing') {
+      target = 0;
+    } else if (prize.kind === 'chips' && prize.amount >= 50) {
+      target = 3;
+    } else {
+      target = 1;
+    }
 
     const segAngle = 360 / segs;
     const desired = 360 * 5 - (target + 0.5) * segAngle + 360;
 
-    const hintText = label(this, 0, 128, 'Нажмите, чтобы крутануть', 13, COLORS.dim);
+    const hintText = label(this, 0, 128, 'Бесплатный спин 1 раз в день', 13, COLORS.dim);
     hintText.setWordWrapWidth(360, false);
     root.add(hintText);
     const resultText = label(this, 0, 164, '', 14, COLORS.gold);
@@ -597,21 +623,23 @@ export class MenuScene extends Phaser.Scene {
 
     hintText.setVisible(false);
     resultText.setVisible(true);
-    if (prize.kind === 'chips') {
-      resultText.setText(`ВЫИГРЫШ:  ${prize.amount} 🪙`);
+    if (prize.kind === 'packs') {
+      const packs = prize.packs;
+      const chips = prize.chipsGranted;
+      resultText.setText(`ВЫИГРЫШ:  ${packs} ${packs === 1 ? 'пак' : (packs >= 2 && packs <= 4 ? 'пака' : 'паков')}`);
       resultText.setColor(COLORS.gold);
-      if (prize.jackpot) {
+      if (packs >= 10) {
         rayBurst(this, cxp, cyp, COLORS.goldNum, 520, 2005).setBlendMode(Phaser.BlendModes.ADD);
-        coinRain(this, 60, 2400);
+        coinRain(this, 40, 2400);
         burst(this, cxp, cyp, { count: 60, color: COLORS.goldNum, speed: 340, lifespan: 900, depth: 2400 });
-        floatText(this, cxp, cyp - 60, '💎 ДЖЕКПОТ!', '#ffe27a', 36, 2400);
+        floatText(this, cxp, cyp - 60, `+${packs} паков!`, '#ffe27a', 32, 2400);
         flash(this, 240, 255, 230, 150);
         this.cameras.main.shake(280, 0.006);
         audio.win();
       } else {
         burst(this, cxp, cyp, { count: 34, color: COLORS.goldNum, speed: 280, depth: 2400 });
-        coinRain(this, 18, 2400);
-        floatText(this, cxp, cyp - 60, `+${prize.amount}`, COLORS.gold, 26, 2400);
+        coinRain(this, 14, 2400);
+        floatText(this, cxp, cyp - 60, `+${chips} фишек`, COLORS.gold, 24, 2400);
         audio.coin();
       }
       this.tweens.add({
@@ -620,6 +648,17 @@ export class MenuScene extends Phaser.Scene {
         duration: 300,
         ease: 'Back.easeOut',
       });
+    } else if (prize.kind === 'nothing') {
+      resultText.setText('ПУСТО — повезёт завтра');
+      resultText.setColor(COLORS.dim);
+      burst(this, cxp, cyp, { count: 12, color: COLORS.panelAlt, speed: 160, depth: 2400 });
+    } else if (prize.kind === 'chips') {
+      resultText.setText(`ВЫИГРЫШ:  ${prize.amount} 🪙`);
+      resultText.setColor(COLORS.gold);
+      burst(this, cxp, cyp, { count: 34, color: COLORS.goldNum, speed: 280, depth: 2400 });
+      coinRain(this, 18, 2400);
+      floatText(this, cxp, cyp - 60, `+${prize.amount}`, COLORS.gold, 26, 2400);
+      audio.coin();
     } else {
       const chip = getChip(prize.defId);
       resultText.setText(`ВЫИГРЫШ:  ${chip.name}`);

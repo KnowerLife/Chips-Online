@@ -14,7 +14,6 @@ import {
   smash,
   playTurn,
   pickAiFocus,
-  pickAiMove,
   pickAiPower,
   flipChance,
   aimBonus,
@@ -24,7 +23,7 @@ import {
   MAX_TURNS,
 } from './engine.mjs';
 import { RoomManager } from './rooms.mjs';
-import { SMASH, AIM, MISS, MOVES } from './gamedata.mjs';
+import { SMASH, AIM } from './gamedata.mjs';
 
 /* ───────────────────────── rng ───────────────────────── */
 
@@ -41,7 +40,8 @@ test('Rng is deterministic for a given seed', () => {
 /* ───────────────────────── flip chance ───────────────────────── */
 
 test('flipChance matches the documented formula', () => {
-  // (BASE_FLIP + power*POWER_TO_FLIP - weight*WEIGHT_PENALTY) * shock * (0.9+0.2*pm)
+  // ((BASE_FLIP + (power*pm)*POWER_TO_FLIP - weight*WEIGHT_PENALTY) * shock
+  //   + aimBonus + luck*LUCK_FLIP_SCALE) * (0.85 + 0.25*pm), clamped to [MIN_FLIP, MAX_FLIP]
   const p1 = flipChance(1.0, 1.0, 0, 1.0);
   assert.ok(Math.abs(p1 - 0.2277) < 1e-9, `expected ~0.2277, got ${p1}`);
 
@@ -52,7 +52,7 @@ test('flipChance matches the documented formula', () => {
   assert.ok(Math.abs(p3 - 0.173052) < 1e-9, `expected ~0.173052, got ${p3}`);
 
   const p4 = flipChance(1.0, 1.0, 0, 1.85);
-  assert.ok(Math.abs(p4 - 0.3330575) < 1e-7, `expected ~0.3330575, got ${p4}`);
+  assert.ok(Math.abs(p4 - 0.344203125) < 1e-9, `expected ~0.344203125, got ${p4}`);
 
   // clamped into [MIN_FLIP, MAX_FLIP]
   const lo = flipChance(0, 50, 1000, 0.5);
@@ -163,7 +163,7 @@ test('ranking and winners report the top collectors', () => {
   for (const i of w) assert.equal(state.players[i].collected.length, best);
 });
 
-/* ──────────── aiming, «переход» and special moves (S2) ──────────── */
+/* ──────────── aiming, luck and overpower (asset-aligned) ──────────── */
 
 test('smash honours the aim (regression: the server used to ignore focus)', () => {
   const mk = (seed) =>
@@ -185,7 +185,7 @@ test('smash honours the aim (regression: the server used to ignore focus)', () =
   assert.ok(differ > 0, 'aiming at a different depth must change the outcome');
 });
 
-test('a whiffed turn hands the next player a «переход» bonus', () => {
+test('surviving chips gain luck (accumulates on throws that leave them in stack)', () => {
   const state = createMatch({
     stake: 5,
     seed: 3,
@@ -195,7 +195,7 @@ test('a whiffed turn hands the next player a «переход» bonus', () => {
       { id: 'b', name: 'B', bitaId: null },
     ],
   });
-  // A guaranteed whiff: no roll can ever succeed.
+  // guaranteed no flips, no bonus finds
   state.rng = {
     next: () => 0.999,
     int: () => 0,
@@ -204,90 +204,41 @@ test('a whiffed turn hands the next player a «переход» bonus', () => {
     shuffle: (arr) => arr,
     weighted: (items) => items[0],
   };
+  const before = state.stack.length;
   const res = playTurn(state, { powerMultiplier: 1, focus: 0.5 });
   assert.equal(res.missed, true);
-  assert.equal(state.players[1].focusBonus, MISS.BONUS);
-  assert.equal(state.players[0].focusBonus, 0);
+  assert.equal(state.stack.length, before);
+  assert.ok(state.stack.every((c) => (c.luck || 0) > 0), 'all survivors should gain luck');
 });
 
-test('«отбой» weakens the next smash and pays a chip back into the pot', () => {
-  const mkMiss = () => {
-    const s = createMatch({
-      stake: 5,
-      seed: 3,
-      firstPlayerIndex: 0,
-      players: [
-        { id: 'a', name: 'A', bitaId: null },
-        { id: 'b', name: 'B', bitaId: null },
-      ],
-    });
-    s.rng = {
-      next: () => 0.999,
-      int: (min) => min,
-      chance: () => false,
-      pick: (arr) => arr[0],
-      shuffle: (arr) => arr,
-      weighted: (items) => items[0],
-    };
-    return s;
+test('overpowered hit can fly chips off and return them to stack (not scored)', () => {
+  const state = createMatch({
+    stake: 6,
+    seed: 9,
+    firstPlayerIndex: 0,
+    players: [
+      { id: 'a', name: 'A', bitaId: null },
+      { id: 'b', name: 'B', bitaId: null },
+    ],
+  });
+  // always pass chance checks
+  state.rng = {
+    next: () => 0.0,
+    int: (min) => min,
+    chance: () => true,
+    pick: (arr) => arr[0],
+    shuffle: (arr) => arr,
+    weighted: (items) => items[0],
   };
-
-  const s = mkMiss();
-  s.players[0].collected.push({ defId: 'chupa_green', faceUp: true });
-  const before = s.stack.length + s.players[0].collected.length + s.players[1].collected.length;
-
-  const res = playTurn(s, { move: 'brace', powerMultiplier: 1 });
-  assert.equal(res.cost, MOVES.BRACE.COST);
-  assert.equal(s.players[1].brace, MOVES.BRACE.WEAKEN);
-  assert.equal(
-    s.stack.length + s.players[0].collected.length + s.players[1].collected.length,
-    before,
-  );
-
-  const hit = playTurn(s, { powerMultiplier: 1 });
-  assert.equal(s.log[s.log.length - 1].weakened, true);
-  assert.equal(s.players[1].brace, 0);
+  const before = state.stack.length;
+  const res = playTurn(state, { powerMultiplier: SMASH.POWER_MULT_MAX, focus: 0.5 });
+  const rep = res.reports[0];
+  assert.equal(rep.flipped.length + state.stack.length, before, 'conservation');
+  assert.ok((rep.flewOff || 0) > 0, 'expected some chips to fly off at max power');
+  assert.ok(state.stack.length > 0, 'flew-off chips should return to stack');
 });
 
-test('«точный удар» forces MIN_FLIPS chips and «двойной удар» takes two passes', () => {
-  const mkMiss = () => {
-    const s = createMatch({
-      stake: 5,
-      seed: 3,
-      firstPlayerIndex: 0,
-      players: [
-        { id: 'a', name: 'A', bitaId: null },
-        { id: 'b', name: 'B', bitaId: null },
-      ],
-    });
-    s.rng = {
-      next: () => 0.999,
-      int: (min) => min,
-      chance: () => false,
-      pick: (arr) => arr[0],
-      shuffle: (arr) => arr,
-      weighted: (items) => items[0],
-    };
-    return s;
-  };
-
-  const precise = mkMiss();
-  precise.players[0].collected.push({ defId: 'chupa_green', faceUp: true });
-  precise.players[0].collected.push({ defId: 'chupa_red', faceUp: true });
-  const pRes = playTurn(precise, { move: 'precise', focus: 0.5, powerMultiplier: 1 });
-  assert.equal(pRes.reports[0].flipped.length, MOVES.PRECISE.MIN_FLIPS);
-  assert.equal(pRes.reports[0].precise, true);
-  assert.equal(pRes.cost, MOVES.PRECISE.COST);
-
-  const dbl = mkMiss();
-  dbl.players[0].collected.push({ defId: 'chupa_green', faceUp: true });
-  const dRes = playTurn(dbl, { move: 'double', focus: 0.5, powerMultiplier: 1 });
-  assert.equal(dRes.reports.length, 2);
-  assert.equal(dbl.turn, 2);
-  assert.equal(dbl.current, 1);
-});
-
-test('a bot-driven 4-player match still consumes the pot with moves enabled', () => {
+test('a bot-driven 4-player match consumes the pot and conserves chips (asset-aligned)', () => {
   const state = createMatch({
     stake: 10,
     seed: 4242,
@@ -299,49 +250,20 @@ test('a bot-driven 4-player match still consumes the pot with moves enabled', ()
     ],
   });
   let guard = 0;
-  while (state.status === 'active' && guard++ < 4000) {
+  while (state.status === 'active' && guard++ < 6000) {
     const i = state.current;
     const pm = pickAiPower(state.rng, 0.7);
     playTurn(state, {
       powerMultiplier: pm,
       focus: pickAiFocus(state, i, state.rng, 0.7, pm),
-      move: pickAiMove(state, i, state.rng),
     });
+    const total = state.players.reduce((sum, p) => sum + p.collected.length, 0) + state.stack.length;
+    assert.equal(total, 40, 'chips must be conserved every turn');
   }
   assert.equal(state.status, 'finished');
   assert.equal(state.stack.length, 0);
   const total = state.players.reduce((sum, p) => sum + p.collected.length, 0);
   assert.equal(total, 40, 'every anted chip must end up collected');
-});
-
-// Боты в том же матче иногда тратят спец-удары — иначе механика мертвая.
-test('bots sometimes spend special moves in a 4-player game', () => {
-  let specialSeen = 0;
-  for (let seed = 1; seed <= 20 && specialSeen === 0; seed++) {
-    const state = createMatch({
-      stake: 10,
-      seed: seed * 137 + 11,
-      players: [
-        { id: 'a', name: 'A', bitaId: null },
-        { id: 'b', name: 'B', bitaId: null },
-        { id: 'c', name: 'C', bitaId: null },
-        { id: 'd', name: 'D', bitaId: null },
-      ],
-    });
-    let guard = 0;
-    while (state.status === 'active' && guard++ < 4000) {
-      const i = state.current;
-      const pm = pickAiPower(state.rng, 0.7);
-      const mv = pickAiMove(state, i, state.rng);
-      if (mv !== 'normal') specialSeen++;
-      playTurn(state, {
-        powerMultiplier: pm,
-        focus: pickAiFocus(state, i, state.rng, 0.7, pm),
-        move: mv,
-      });
-    }
-  }
-  assert.ok(specialSeen > 0, 'expected at least one special move across 20 seeds');
 });
 
 /* ───────────────────────── rooms ───────────────────────── */
@@ -445,4 +367,36 @@ test('room player state carries the forge level', () => {
   rm.join('c2', roomId, null, P('u2', 'B'));
   assert.equal(rm.rooms.get(roomId).players.get('u1').bitaLevel, 1);
   rm.dispose();
+});
+
+test('2-player match can start with opening toss and resolve first player without changing pot', () => {
+  const state = createMatch({
+    stake: 7,
+    seed: 123,
+    withToss: true,
+    players: [
+      { id: 'a', name: 'A', bitaId: null },
+      { id: 'b', name: 'B', bitaId: null },
+    ],
+  });
+  assert.ok(state.toss);
+  assert.equal(state.toss.winner, null);
+  assert.equal(state.current, 0);
+  assert.equal(state.stack.length, 14);
+
+  let guard = 0;
+  while (state.toss && state.toss.winner == null && guard++ < 20) {
+    const beforeStack = state.stack.length;
+    const beforeCollected = state.players[0].collected.length + state.players[1].collected.length;
+    const res = playTurn(state, { powerMultiplier: 1 });
+    const rep = res.reports[0];
+    assert.equal(rep.kind, 'toss');
+    assert.ok(rep.toss === 'up' || rep.toss === 'down');
+    assert.equal(rep.flipped.length, 0);
+    assert.equal(state.stack.length, beforeStack);
+    assert.equal(state.players[0].collected.length + state.players[1].collected.length, beforeCollected);
+  }
+  assert.ok(state.toss.winner === 0 || state.toss.winner === 1);
+  assert.equal(state.current, state.toss.winner);
+  assert.equal(state.turn, 1);
 });

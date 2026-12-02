@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
-import { BARE_HAND_POWER, CHARGE, GAME_HEIGHT, GAME_WIDTH, MOVES, SCENE_KEYS, SMASH } from '../Constants';
+import { BARE_HAND_POWER, CHARGE, GAME_HEIGHT, GAME_WIDTH, SCENE_KEYS, SMASH } from '../Constants';
 import { session } from '../State';
 import { getBita } from '../data/Bitas';
 import { getChip } from '../data/Chips';
 import { COLORS, FONT_FAMILY, css, darken, heatColor, rarityColor } from '../ui/Theme';
-import { Button, HoldPad, MoveBar, label, modal, panel, toast, type Modal } from '../ui/Widgets';
+import { Button, HoldPad, label, modal, panel, toast, type Modal } from '../ui/Widgets';
 import { burst, coinRain, flash, floatText, hitStop, installBackground, rayBurst, shake } from '../ui/Fx';
 import { audio, silenceAll } from '../ui/Audio';
 import { ChipView } from '../ui/ChipView';
@@ -17,7 +17,6 @@ import { questEvent } from '../systems/Quests';
 import { net } from '../net/Net';
 import { shareRoom } from '../net/Telegram';
 import { errorText, type MatchResult, type OnlineMatchView, type RoomPlayer, type RoomState, type SmashReport } from '../net/Protocol';
-import type { MoveKind } from '../Types';
 
 const W = GAME_WIDTH;
 const H = GAME_HEIGHT;
@@ -35,24 +34,7 @@ const GRID_BUDGET = 290;
 const TABLE_BOTTOM = 596;
 const TURN_Y = 600;
 const GAUGE = { left: 62, right: W - 62, y: 634 };
-const MOVE_BAR_Y = 686;
 const PAD_Y = 748;
-
-/** Chip cost of each special move (HUD badges + denial toasts). */
-const MOVE_COSTS: Record<MoveKind, number> = {
-  normal: 0,
-  precise: MOVES.PRECISE.COST,
-  brace: MOVES.BRACE.COST,
-  double: MOVES.DOUBLE.COST,
-};
-
-/** Short banner for a special move («точный удар» etc.). */
-const MOVE_BANNER: Record<MoveKind, string> = {
-  normal: '',
-  precise: '🎯 ТОЧНЫЙ УДАР',
-  brace: '🛡 ОТБОЙ',
-  double: '⚡ ДВОЙНОЙ УДАР',
-};
 
 /**
  * A multiplayer table: the waiting lobby (invite / settings / start) and the
@@ -84,9 +66,6 @@ export class RoomScene extends Phaser.Scene {
   private expectText?: Phaser.GameObjects.Text;
   private reticleG?: Phaser.GameObjects.Graphics;
   private holdPad?: HoldPad;
-  private moveBar?: MoveBar;
-  /** Move armed for the next smash (`normal` = plain punch). */
-  private pendingMove: MoveKind = 'normal';
   private resultsRoot: Phaser.GameObjects.Container | null = null;
 
   /* ── stack column ── */
@@ -389,11 +368,6 @@ export class RoomScene extends Phaser.Scene {
     if (live && this.match) {
       const mp = this.match.players.find((m) => m.id === p.id);
       c.add(label(this, CARD_W / 2 - 14, -cardH / 4, `🪙 ${mp ? mp.count : 0}`, 17, COLORS.goldText, 1).setOrigin(1, 0.5));
-      // S2 modifiers: «переход» (+aim) and «отбой» (−power), mirrored from the server.
-      const mods: string[] = [];
-      if (mp && (mp.focusBonus ?? 0) > 0) mods.push(`🎯+${Math.round((mp.focusBonus ?? 0) * 100)}%`);
-      if (mp && (mp.brace ?? 0) > 0) mods.push(`🛡−${Math.round((mp.brace ?? 0) * 100)}%`);
-      if (mods.length) c.add(label(this, CARD_W / 2 - 14, 0, mods.join(' '), 11, '#7fe8ff', 1).setOrigin(1, 0.5));
       if (isCurrent) c.add(label(this, CARD_W / 2 - 14, cardH / 4, '▶ ХОД', 13, '#ffffff', 1).setOrigin(1, 0.5));
     } else if (canKick && !isMe && !p.isHost) {
       const kick = this.add
@@ -430,7 +404,7 @@ export class RoomScene extends Phaser.Scene {
   private openSettings(): void {
     if (!this.room) return;
     const room = this.room;
-    const backdrop = this.add.rectangle(W / 2, H / 2, W, H, 0x05030f, 0.82).setDepth(2000).setInteractive();
+    const backdrop = this.add.rectangle(W / 2, H / 2, W, H, 0x090908, 0.84).setDepth(2000).setInteractive();
     const root = this.add.container(W / 2, H / 2).setDepth(2010);
     root.add(panel(this, 0, 0, W - 40, 440, COLORS.panel, 24, { glow: COLORS.violetDeep, rim: COLORS.strokeGold, rimAlpha: 0.5 }));
     const title = this.add
@@ -608,54 +582,15 @@ export class RoomScene extends Phaser.Scene {
     });
     this.stage.add(this.holdPad);
 
-    // A fresh table render starts with no move armed.
-    this.pendingMove = 'normal';
-
-    // Special-move picker («спец-удары»). The cost is paid in chips the player
-    // has already flipped this match, so it tracks the local collection count.
-    this.moveBar = new MoveBar(this, W / 2, MOVE_BAR_Y, {
-      width: 126,
-      height: 32,
-      gap: 14,
-      onPick: (move) => this.onMovePick(move),
-      onDenied: (move) => {
-        const cost = MOVE_COSTS[move];
-        toast(this, `нужно ${cost} фишки в отбое`, COLORS.redDeep);
-      },
-    });
-    this.stage.add(this.moveBar);
-    this.syncMoveBar();
-
     this.drawGauge();
     this.drawReticle();
     this.updateExpectation();
   }
 
-  /** My own row in the online match view, if any. */
-  private myPlayer(): OnlineMatchView['players'][number] | undefined {
+  /** My own row in the online match view, if any. (reserved) */
+  // @ts-ignore reserved for future UI hooks
+  private _myPlayer(): OnlineMatchView['players'][number] | undefined {
     return this.match ? this.match.players.find((p) => p.id === this.myId) : undefined;
-  }
-
-  /** Refresh the special-move picker from my current collection. */
-  private syncMoveBar(): void {
-    if (!this.moveBar) return;
-    const me = this.myPlayer();
-    const count = me ? me.count : 0;
-    this.moveBar.setAffordable(count);
-    const myTurn =
-      !!this.match && this.match.status === 'active' && this.match.players[this.match.current]?.id === this.myId;
-    // Affordable pills are dimmed (not hidden) so a tap can explain the cost.
-    this.moveBar.setEnabled(myTurn && !this.leaveOpen);
-  }
-
-  /** The player tapped a special move. */
-  private onMovePick(move: MoveKind): void {
-    this.pendingMove = move;
-    audio.click();
-    this.updateExpectation();
-    if (move !== 'normal') {
-      toast(this, `${MOVE_BANNER[move]} · ${MOVE_COSTS[move]} фишки`, COLORS.goldDeep, 470);
-    }
   }
 
   private drawGauge(): void {
@@ -744,12 +679,6 @@ export class RoomScene extends Phaser.Scene {
       this.nudgeAim(-0.04);
     } else if (action === 'down' || action === 'right') {
       this.nudgeAim(0.04);
-    } else if (action === 'one') {
-      this.moveBar?.choose('precise');
-    } else if (action === 'two') {
-      this.moveBar?.choose('brace');
-    } else if (action === 'three') {
-      this.moveBar?.choose('double');
     }
   }
 
@@ -773,7 +702,6 @@ export class RoomScene extends Phaser.Scene {
       this.holdPad?.setProgress(0, false);
     }
     this.tooltip.hide();
-    this.moveBar?.setEnabled(false);
 
     const active = this.match?.status === 'active';
     const m = modal(this, 'ПОКИНУТЬ СТОЛ?', {
@@ -781,7 +709,6 @@ export class RoomScene extends Phaser.Scene {
       onClose: () => {
         this.leaveOpen = false;
         this.leaveModal = null;
-        this.syncMoveBar();
       },
     });
     this.leaveModal = m;
@@ -890,23 +817,14 @@ export class RoomScene extends Phaser.Scene {
     const bita = me?.bitaId ? getBita(me.bitaId) : null;
     const expected = expectedFlips(this.match.stack, bita ? bita.power : BARE_HAND_POWER, this.pm, this.aimT);
     const zone = this.aimT < 0.34 ? 'верх' : this.aimT < 0.67 ? 'центр' : 'низ';
-    // Modifiers the server has queued up for me («переход» / «отбой»).
-    const view = this.myPlayer();
-    let mods = '';
-    if (view && (view.focusBonus ?? 0) > 0) mods += ` · 🎯+${Math.round((view.focusBonus ?? 0) * 100)}%`;
-    if (view && (view.brace ?? 0) > 0) mods += ` · 🛡−${Math.round((view.brace ?? 0) * 100)}%`;
-    if (this.pendingMove !== 'normal') mods += ` · ${MOVE_BANNER[this.pendingMove]}`;
-    this.expectText.setText(`≈ ${expected.toFixed(1)} фишек · прицел: ${zone}${mods}`);
+    this.expectText.setText(`≈ ${expected.toFixed(1)} фишек · прицел: ${zone}`);
   }
 
   private doSmash(): void {
     if (!this.room || !this.match) return;
     if (this.match.status !== 'active') return;
     if (this.match.players[this.match.current]?.id !== this.myId) return;
-    const move: MoveKind = this.pendingMove;
-    this.pendingMove = 'normal';
-    this.moveBar?.clear();
-    void this.net.smash(this.room.id, this.pm, this.aimT, move).then((res) => {
+    void this.net.smash(this.room.id, this.pm, this.aimT).then((res) => {
       if (res.error) this.notify(errorText(res.error as string), COLORS.redDeep);
     });
   }
@@ -928,7 +846,7 @@ export class RoomScene extends Phaser.Scene {
     );
   }
 
-  private playOneReport(report: SmashReport, first = true): void {
+  private playOneReport(report: SmashReport, _first = true): void {
     const target = this.match ? this.match.players[report.playerIndex] : null;
     const pos = target ? this.cardPos.get(target.id) : null;
     const cy = (this.columnTop + this.columnBottom) / 2;
@@ -955,16 +873,8 @@ export class RoomScene extends Phaser.Scene {
       floatText(this, W / 2, cy - 44, '💥 КРИТ!', '#ffd1ff', 22, 950);
     }
 
-    // Special-move call-outs — the server tags each report with the move and
-    // with the «точный удар» / «отбой» flags so every client draws the same.
-    if (first && report.move && report.move !== 'normal') {
-      floatText(this, W / 2, cy - 76, MOVE_BANNER[report.move], '#7fe8ff', 20, 950);
-    }
-    if (report.precise) {
-      floatText(this, W / 2 - 92, cy + 30, '🎯 точно', '#7fe8ff', 15, 950);
-    }
-    if (report.weakened) {
-      floatText(this, W / 2 + 96, cy - 30, '🛡 ослаблен', '#ff9a9a', 15, 950);
+    if (report.flewOff && report.flewOff > 0) {
+      floatText(this, W / 2 + 96, cy - 30, `💨 улетело ${report.flewOff}`, '#ff9a9a', 15, 950);
     }
 
     if (report.flipped.length === 0 || !pos) {

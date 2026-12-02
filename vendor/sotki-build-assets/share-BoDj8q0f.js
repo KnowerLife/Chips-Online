@@ -1,0 +1,1 @@
+import{X as e}from"./art-2M_5c9Va.js";async function t(t,n,r){try{navigator.share?await navigator.share({title:`СОТКИ`,text:t,url:n}):(await navigator.clipboard.writeText(`${t}\n${n}`),e(r))}catch{}}export{t};

@@ -42,8 +42,12 @@ export class BootScene extends Phaser.Scene {
     try {
       if (document.fonts) {
         await Promise.race([
-          document.fonts.load('16px "Michroma"'),
-          new Promise<void>((resolve) => setTimeout(resolve, 1500)),
+          Promise.all([
+            document.fonts.load('16px "Manrope"'),
+            document.fonts.load('700 16px "Oswald"'),
+            document.fonts.load('16px "Dela Gothic One"'),
+          ]),
+          new Promise<void>((resolve) => setTimeout(resolve, 1800)),
         ]);
       }
     } catch {
@@ -78,10 +82,10 @@ export class BootScene extends Phaser.Scene {
     const ctx = tex.getContext();
     const c = s / 2;
     const grad = ctx.createRadialGradient(c - 5, c - 6, 2, c, c, c);
-    grad.addColorStop(0, '#fff6c9');
-    grad.addColorStop(0.45, '#f7d774');
-    grad.addColorStop(0.8, '#d9a521');
-    grad.addColorStop(1, '#8a6410');
+    grad.addColorStop(0, '#fffbe6');
+    grad.addColorStop(0.45, '#d5ff45');
+    grad.addColorStop(0.8, '#8fb62a');
+    grad.addColorStop(1, '#465a14');
     ctx.beginPath();
     ctx.arc(c, c, c - 3, 0, Math.PI * 2);
     ctx.fillStyle = grad;

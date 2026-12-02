@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { AI, CHARGE, GAME_HEIGHT, GAME_WIDTH, MISS, MOVES, SCENE_KEYS, SMASH } from '../Constants';
+import { AI, CHARGE, GAME_HEIGHT, GAME_WIDTH, SCENE_KEYS, SMASH } from '../Constants';
 import { session } from '../State';
 import { getBita } from '../data/Bitas';
 import { getChip } from '../data/Chips';
@@ -11,7 +11,6 @@ import {
   expectedFlips,
   flipChance,
   pickAiFocus,
-  pickAiMove,
   pickAiPower,
   playTurn,
   powerOf,
@@ -21,10 +20,10 @@ import {
 import { recordLeaderboard, settleMatch } from '../systems/Progression';
 import { net } from '../net/Net';
 import { getSettings } from '../systems/Settings';
-import type { BitaDef, ChipInstance, MatchState, MoveKind, SmashReport } from '../Types';
+import type { BitaDef, ChipInstance, MatchState, SmashReport } from '../Types';
 import { ChipView } from '../ui/ChipView';
-import { COLORS, FONT_FAMILY, TEXT_COLORS, css, darken, heatColor, lighten, rarityColor } from '../ui/Theme';
-import { Button, HoldPad, MoveBar, label, modal, panel, toast, type Modal } from '../ui/Widgets';
+import { COLORS, DISPLAY_FONT_FAMILY, FONT_FAMILY, TEXT_COLORS, css, darken, heatColor, lighten, rarityColor } from '../ui/Theme';
+import { Button, HoldPad, label, modal, panel, type Modal } from '../ui/Widgets';
 import { bindKeys, type KeyAction } from '../ui/Keys';
 import { ChipTooltip, type TooltipLine } from '../ui/Tooltip';
 import {
@@ -58,35 +57,17 @@ const STACK_CY = 396;
 /** Tallest the rendered column may grow (px). */
 const STACK_SPAN = 150;
 const FELT = { x: 16, y: 236, w: GAME_WIDTH - 32, h: 312 };
-const FELT_TOP = 0x10493b;
-const FELT_BOTTOM = 0x072a24;
+const FELT_TOP = 0x1b3a2a;
+const FELT_BOTTOM = 0x0f2219;
 /** Where the smasher's hand rests (player 0 bottom-left, player 1 top-right). */
 const SLAMMER_HOME: { x: number; y: number }[] = [
   { x: 96, y: 500 },
   { x: 384, y: 300 },
 ];
 const GAUGE = { left: 70, right: 410, y: 650 };
-/** Y of the special-move picker, between the combo meter and the power gauge. */
-const MOVE_BAR_Y = 600;
 
 const PM_MIN = SMASH.POWER_MULT_MIN;
 const PM_MAX = SMASH.POWER_MULT_MAX;
-
-/** Chip cost of each special move (used for the HUD + denial toasts). */
-const MOVE_COSTS: Record<MoveKind, number> = {
-  normal: 0,
-  precise: MOVES.PRECISE.COST,
-  brace: MOVES.BRACE.COST,
-  double: MOVES.DOUBLE.COST,
-};
-
-/** Short banner for a special move («точный удар» etc.). */
-const MOVE_BANNER: Record<MoveKind, string> = {
-  normal: '',
-  precise: '🎯 ТОЧНЫЙ УДАР',
-  brace: '🛡 ОТБОЙ',
-  double: '⚡ ДВОЙНОЙ УДАР',
-};
 
 /** Look up a bita without throwing on stale/unknown ids. */
 function getBitaSafe(id: string | null | undefined): BitaDef | null {
@@ -164,9 +145,6 @@ export class MatchScene extends Phaser.Scene {
   private reticleG!: Phaser.GameObjects.Graphics;
   private slammer!: Phaser.GameObjects.Container;
   private holdPad!: HoldPad;
-  private moveBar!: MoveBar;
-  /** Move armed for the next smash (`normal` = plain punch). */
-  private pendingMove: MoveKind = 'normal';
 
   /* ── meters ── */
   private gaugeG!: Phaser.GameObjects.Graphics;
@@ -221,6 +199,8 @@ export class MatchScene extends Phaser.Scene {
       opponentBitaId: aiBita,
       playerBitaLevel: bitaLevel(p, p.equippedBita),
       opponentBitaLevel: 1,
+      // Legacy Phaser scene has no toss UI; preserve immediate match start.
+      withToss: false,
     };
     this.state = createMatch(config, this.rng);
 
@@ -262,13 +242,13 @@ export class MatchScene extends Phaser.Scene {
   private buildBoard(): void {
     // Stake pill.
     const pill = this.add.graphics().setDepth(50);
-    pill.fillStyle(0x000000, 0.35);
-    pill.fillRoundedRect(GAME_WIDTH / 2 - 92, 18, 184, 32, 16);
-    pill.fillGradientStyle(lighten(COLORS.goldDeep, 0.15), COLORS.goldDeep, darken(COLORS.goldDeep, 0.1), COLORS.goldDark, 1);
-    pill.fillRoundedRect(GAME_WIDTH / 2 - 90, 20, 180, 28, 14);
-    pill.lineStyle(1.5, lighten(COLORS.goldNum, 0.2), 0.7);
-    pill.strokeRoundedRect(GAME_WIDTH / 2 - 90, 20, 180, 28, 14);
-    label(this, GAME_WIDTH / 2, 34, `СТАВКА ${this.stake} × 2`, 12, '#1a0f04').setDepth(51);
+    pill.fillStyle(0x000000, 0.4);
+    pill.fillRoundedRect(GAME_WIDTH / 2 - 96, 18, 192, 32, 16);
+    pill.fillGradientStyle(lighten(COLORS.goldNum, 0.06), COLORS.goldNum, darken(COLORS.goldDeep, 0.05), COLORS.goldDeep, 1);
+    pill.fillRoundedRect(GAME_WIDTH / 2 - 94, 20, 188, 28, 14);
+    pill.lineStyle(1.5, darken(COLORS.goldDeep, 0.1), 0.9);
+    pill.strokeRoundedRect(GAME_WIDTH / 2 - 94, 20, 188, 28, 14);
+    label(this, GAME_WIDTH / 2, 34, `СТАВКА ${this.stake} × 2`, 12, '#141412').setDepth(51).setFontStyle('bold');
 
     new Button(this, 440, 34, '🏳', () => this.forfeit(), {
       width: 46,
@@ -279,7 +259,10 @@ export class MatchScene extends Phaser.Scene {
       fontSize: 16,
     }).setDepth(60);
 
-    this.statusText = label(this, GAME_WIDTH / 2, 80, '', 14, COLORS.text).setDepth(60);
+    this.statusText = this.add
+      .text(GAME_WIDTH / 2, 80, '', { fontFamily: DISPLAY_FONT_FAMILY, fontSize: '15px', color: COLORS.text })
+      .setOrigin(0.5)
+      .setDepth(60);
 
     this.buildPlayerCard(0);
     this.buildPlayerCard(1);
@@ -422,19 +405,6 @@ export class MatchScene extends Phaser.Scene {
 
     this.buildPowerGauge();
 
-    // Special-move picker — arms a move for the next smash.
-    this.moveBar = new MoveBar(this, GAME_WIDTH / 2, MOVE_BAR_Y, {
-      width: 130,
-      height: 34,
-      gap: 15,
-      onPick: (move) => this.onMovePick(move),
-      onDenied: (move) => {
-        const cost = MOVE_COSTS[move];
-        toast(this, `нужно ${cost} ${cost === 1 ? 'фишка' : 'фишки'} в отбое`, COLORS.redDeep);
-      },
-    });
-    this.moveBar.setDepth(60);
-
     this.holdPad = new HoldPad(this, GAME_WIDTH / 2, 716, '🥊  ЗАЖМИ', {
       width: 372,
       height: 68,
@@ -550,10 +520,11 @@ export class MatchScene extends Phaser.Scene {
     const cur = this.state.players[this.state.current];
     if (!cur.isAI && !this.busy && this.state.status === 'active') {
       const { power } = powerOf(this.state, this.state.current);
+      const chip = this.state.stack[depth];
       const chance = flipChance(power, def.weight, depth, this.powerMultiplier, {
         focus: this.aimT,
         span: Math.max(1, this.state.stack.length),
-        bonus: cur.focusBonus,
+        luck: chip?.luck ?? 0,
       });
       lines.push({ text: `шанс перебить ≈ ${Math.round(chance * 100)}%`, color: COLORS.gold });
     }
@@ -579,12 +550,6 @@ export class MatchScene extends Phaser.Scene {
       this.nudgeAim(-0.04);
     } else if (action === 'down' || action === 'right') {
       this.nudgeAim(0.04);
-    } else if (action === 'one') {
-      this.moveBar.choose('precise');
-    } else if (action === 'two') {
-      this.moveBar.choose('brace');
-    } else if (action === 'three') {
-      this.moveBar.choose('double');
     }
   }
 
@@ -617,7 +582,6 @@ export class MatchScene extends Phaser.Scene {
       this.holdPad.setProgress(0, false);
     }
     this.tooltip.hide();
-    this.moveBar.setEnabled(false);
 
     const m = modal(this, 'ПОКИНУТЬ ПАРТИЮ?', {
       height: 280,
@@ -737,27 +701,12 @@ export class MatchScene extends Phaser.Scene {
 
     this.time.delayedCall(AI.THINK_MS + this.rng.int(120, 260), () => {
       if (this.finished) return;
-      // A living opponent: it picks a real power, aims at a sweet spot by
-      // scoring the column, and sometimes spends a special move.
       this.powerMultiplier = pickAiPower(this.rng, AI.SKILL);
       this.aimT = pickAiFocus(this.state, idx, this.rng, AI.SKILL, this.powerMultiplier);
-      this.pendingMove = pickAiMove(this.state, idx, this.rng);
-      this.moveBar.setAffordable(this.state.players[idx].collected.length);
-      this.moveBar.select(this.pendingMove);
       this.drawGauge();
       this.updatePowerEstimate();
       void this.performSmash();
     });
-  }
-
-  /** The human tapped a special move: refresh the read-outs. */
-  private onMovePick(move: MoveKind): void {
-    this.pendingMove = move;
-    audio.click();
-    this.updatePowerEstimate();
-    if (move !== 'normal') {
-      toast(this, `${MOVE_BANNER[move]} · ${MOVE_COSTS[move]} фишки`, COLORS.goldDeep, 560);
-    }
   }
 
   private async performSmash(): Promise<void> {
@@ -769,27 +718,18 @@ export class MatchScene extends Phaser.Scene {
     this.holdPad.setPadEnabled(false);
     this.reticleG.clear();
 
-    const move: MoveKind =
-      this.state.players[this.state.current].isAI
-        ? this.pendingMove
-        : this.moveBar.picked;
-
     const turn = playTurn(this.state, this.rng, {
       powerMultiplier: this.powerMultiplier,
       focus: this.aimT,
-      move,
     });
-
-    this.moveBar.clear();
-    this.pendingMove = 'normal';
 
     for (let i = 0; i < turn.reports.length; i++) {
       if (i > 0) await wait(this, 240);
       await this.animateSmash(turn.reports[i], i === 0);
     }
 
-    // The engine shuffled the survivors and may have paid the move's chips back
-    // into the pot — resync the column to the logical stack before the next turn.
+    // The engine reshuffled survivors (and may have returned fly-off chips) —
+    // resync the column to the logical stack before the next turn.
     this.syncStackViews();
     this.updateHud();
 
@@ -832,7 +772,7 @@ export class MatchScene extends Phaser.Scene {
   }
 
   /** Visualise a smash: fly the slammer in, flip the right chips, restack. */
-  private async animateSmash(report: SmashReport, first = true): Promise<void> {
+  private async animateSmash(report: SmashReport, _first = true): Promise<void> {
     const pIdx = report.playerIndex;
     const flippedSet = new Set(report.flippedIndices);
 
@@ -883,15 +823,8 @@ export class MatchScene extends Phaser.Scene {
       flash(this, 90, 255, 220, 160);
     }
 
-    // Special-move call-outs: which move is firing, and the modifiers in play.
-    if (first && report.move && report.move !== 'normal') {
-      floatText(this, STACK_CX, targetY - 64, MOVE_BANNER[report.move], TEXT_COLORS.cyan, 20);
-    }
-    if (report.precise) {
-      floatText(this, STACK_CX - 92, targetY + 30, '🎯 точно', TEXT_COLORS.cyan, 15);
-    }
-    if (report.weakened) {
-      floatText(this, STACK_CX + 96, targetY - 30, '🛡 ослаблен', TEXT_COLORS.magenta, 15);
+    if (report.flewOff && report.flewOff > 0) {
+      floatText(this, STACK_CX + 96, targetY - 30, `💨 улетело ${report.flewOff}`, TEXT_COLORS.magenta, 15);
     }
 
     // Cosmetic combo meter.
@@ -1009,12 +942,6 @@ export class MatchScene extends Phaser.Scene {
     const pl = this.state.players[cur];
     const human = !pl.isAI;
 
-    // Special moves are priced in chips already flipped this match.
-    this.moveBar.setAffordable(pl.collected.length);
-    this.moveBar.setEnabled(human && !this.leaveOpen);
-    this.moveBar.clear();
-    this.pendingMove = 'normal';
-
     if (human) {
       this.charging = false;
       this.chargeT = 0;
@@ -1022,23 +949,10 @@ export class MatchScene extends Phaser.Scene {
       this.powerMultiplier = PM_MIN;
       this.statusText.setText(`Ход: ${pl.name} · зажмите и держите`);
       this.holdPad.setText('🥊  ЗАЖМИ');
-      this.holdPad.setHint(`ходит ${pl.name} · тяните по столбику`);
+      this.holdPad.setHint(`ходит ${pl.name} · тяните по стопке`);
       this.holdPad.setPadEnabled(true);
       this.holdPad.setProgress(0, false);
       this.placeSlammer(cur);
-      if (pl.focusBonus > 0) {
-        floatText(
-          this,
-          GAME_WIDTH / 2,
-          520,
-          `🎯 ПЕРЕХОД: прицел +${Math.round(MISS.BONUS * 100)}%`,
-          TEXT_COLORS.gold,
-          20,
-        );
-      }
-      if (pl.brace > 0) {
-        floatText(this, GAME_WIDTH / 2, 520, '🛡 ВАС ОСЛАБИЛИ', TEXT_COLORS.magenta, 20);
-      }
     } else {
       this.holdPad.setText('🤖  ход соперника');
       this.holdPad.setHint('');
@@ -1061,14 +975,7 @@ export class MatchScene extends Phaser.Scene {
     const p = powerOf(this.state, this.state.current).power;
     const exp = expectedFlips(this.state.stack, p, this.powerMultiplier, this.aimT);
     const zone = this.aimT < 0.34 ? 'верх' : this.aimT < 0.67 ? 'центр' : 'низ';
-    // Active modifiers from the previous turn («переход» / «отбой»).
-    const me = this.state.players[this.state.current];
-    let mods = '';
-    if (me.focusBonus > 0) mods += ` · 🎯+${Math.round(me.focusBonus * 100)}%`;
-    if (me.brace > 0) mods += ` · 🛡−${Math.round(me.brace * 100)}%`;
-    this.expectedLabel.setText(
-      `≈ ${exp.toFixed(1)} фишек · прицел: ${zone}${mods}`,
-    );
+    this.expectedLabel.setText(`≈ ${exp.toFixed(1)} фишек · прицел: ${zone}`);
   }
 
   private forfeit(): void {
@@ -1101,7 +1008,7 @@ export class MatchScene extends Phaser.Scene {
     const color = w === 0 ? TEXT_COLORS.green : w === 1 ? TEXT_COLORS.red : TEXT_COLORS.gold;
 
     // Dim backdrop.
-    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x05030f, 0.72).setDepth(500).setInteractive();
+    this.add.rectangle(GAME_WIDTH / 2, GAME_HEIGHT / 2, GAME_WIDTH, GAME_HEIGHT, 0x090908, 0.78).setDepth(500).setInteractive();
 
     if (won) {
       rayBurst(this, GAME_WIDTH / 2, 320, COLORS.goldNum, 520, -2).setBlendMode(Phaser.BlendModes.ADD);

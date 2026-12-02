@@ -33,8 +33,18 @@ export const PROFILE_STORAGE_KEY = 'chips.profile.v1';
 /** Starting balance of ordinary chips (фишки) for a brand new player. */
 export const STARTING_BALANCE = 100;
 
-/** Selectable stakes for a match (chips each side antes). */
-export const STAKE_OPTIONS = [10, 20, 50] as const;
+/**
+ * Local match stack size: each player contributes this many chips to the pot.
+ * Rules: total stack 6..14 (usually 5+5). Drawings come from the player's set.
+ */
+export const STACK_PER_PLAYER_OPTIONS = [3, 4, 5, 6, 7] as const;
+export const DEFAULT_STACK_PER_PLAYER = 5;
+export const TURN_SECONDS = 30;
+/** First N matches for a new player are played without set-on-the-line penalty. */
+export const NEWBIE_SAFE_MATCHES = 3;
+
+/** Legacy alias kept for compatibility with older local UI code. */
+export const STAKE_OPTIONS = STACK_PER_PLAYER_OPTIONS;
 
 /**
  * Online (multiplayer) tuning. Stakes for player-created tables may be any
@@ -107,31 +117,34 @@ export const AIM = {
 } as const;
 
 /**
- * «Переход» — punishment for a whiffed smash (0 chips flipped). The next player
- * gets an extra aim bonus that is spent on their very next smash.
- * See `design/gdd/core-match.md`.
+ * Asset-aligned mechanics (SOTKI):
+ * - Luck ("удача") accumulates on chips that remain in the stack after a throw.
+ * - Too strong a hit can send chips off the table and back to the stack
+ *   (not scored).
  */
-export const MISS = {
-  /** Extra flip chance handed over, applied at the recipient's aimed spot. */
-  BONUS: 0.12,
-  /** Cap on the accumulated bonus. */
-  MAX_BONUS: 0.24,
+export const LUCK = {
+  /** Per-chip luck cap. */
+  CAP: 0.35,
+  /** Luck gained by a survivor chip after a throw (scaled by throw power). */
+  GAIN_MIN: 0.015,
+  GAIN_MAX: 0.045,
+  /** How much accumulated luck contributes to flip chance. */
+  FLIP_SCALE: 0.55,
 } as const;
 
-/**
- * Special moves («спец-удары») — active options a player may spend on a turn.
- *
- * They are paid for with chips the player has **already flipped**: the chips go
- * back to the bottom of the pot face-down. So a move costs position, not money,
- * and the total number of chips in play never changes.
- */
+export const POWER_CONTROL = {
+  /** Power above this (normalized 0..1 of charge range) is "too strong" and can fly chips off. */
+  OVERPOWER_START: 0.82,
+  /** Max fraction of otherwise-flipped chips that can fly off and return at max power. */
+  FLY_OFF_MAX: 0.45,
+} as const;
+
+/** Legacy constants kept for compatibility with older code paths/tests. */
+export const MISS = { BONUS: 0, MAX_BONUS: 0 } as const;
 export const MOVES = {
-  /** 🎯 Точный удар: guarantees at least `MIN_FLIPS` chips right at the aim. */
-  PRECISE: { COST: 2, MIN_FLIPS: 2 },
-  /** 🛡 Отбой: your smash also weakens the next player by `WEAKEN`. */
-  BRACE: { COST: 1, WEAKEN: 0.25 },
-  /** ⚡ Двойной удар: smash twice in one and the same turn. */
-  DOUBLE: { COST: 1, HITS: 2 },
+  PRECISE: { COST: 0, MIN_FLIPS: 0 },
+  BRACE: { COST: 0, WEAKEN: 0 },
+  DOUBLE: { COST: 0, HITS: 1 },
 } as const;
 
 /**
@@ -192,8 +205,8 @@ export const AI = {
    * of a random one. 1 = a ruthless opponent, 0 = a drunk one.
    */
   SKILL: 0.7,
-  /** Chance the AI spends a special move on its turn (when it can afford one). */
-  MOVE_CHANCE: 0.3,
+  /** Chance the AI spends a special move on its turn (legacy, unused). */
+  MOVE_CHANCE: 0,
   /** Jitter (± half of it) added to the AI's chosen aim so it never looks robotic. */
   AIM_JITTER: 0.1,
 } as const;

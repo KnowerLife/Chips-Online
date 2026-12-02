@@ -37,14 +37,14 @@ function css(accent: number): string {
   return [
     'box-sizing:border-box',
     'margin:0',
-    'background:#160e38',
-    'color:#f6f3ff',
+    'background:#1f201b',
+    'color:#f6f1e4',
     'border:2px solid #' + accent.toString(16).padStart(6, '0'),
-    'border-radius:12px',
+    'border-radius:10px',
     'padding:0 14px',
     'outline:none',
     `font-family:${FONT_FAMILY}`,
-    'box-shadow:0 0 14px rgba(111,47,208,0.35) inset',
+    'box-shadow:none',
   ].join(';');
 }
 

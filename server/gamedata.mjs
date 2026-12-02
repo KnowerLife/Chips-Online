@@ -10,7 +10,7 @@
  * IMPORTANT: keep in sync with
  *   - src/game/data/Chips.ts        (SEEDS + RARITY + RARITY_DROP_WEIGHT)
  *   - src/game/data/Bitas.ts        (BITAS)
- *   - src/game/Constants.ts         (SMASH, BONUS_FIND, BARE_HAND_POWER)
+ *   - src/game/Constants.ts         (SMASH, AIM, LUCK, POWER_CONTROL, BONUS_FIND, BARE_HAND_POWER)
  *
  * `server/gamedata.test.mjs` asserts the smash math against golden values so a
  * silent divergence is caught by `npm run test:server`.
@@ -111,23 +111,31 @@ export const AIM = {
   SPREAD: 0.42,
 };
 
-/** «Переход» (miss penalty) — mirrors `MISS` in `src/game/Constants.ts`. */
-export const MISS = {
-  BONUS: 0.12,
-  MAX_BONUS: 0.24,
+/** Asset-aligned luck/overpower mechanics — mirrors `LUCK`/`POWER_CONTROL`. */
+export const LUCK = {
+  CAP: 0.35,
+  GAIN_MIN: 0.015,
+  GAIN_MAX: 0.045,
+  FLIP_SCALE: 0.55,
 };
 
-/** Special moves («спец-удары») — mirrors `MOVES` in `src/game/Constants.ts`. */
+export const POWER_CONTROL = {
+  OVERPOWER_START: 0.82,
+  FLY_OFF_MAX: 0.45,
+};
+
+/** Legacy compatibility stubs. */
+export const MISS = { BONUS: 0, MAX_BONUS: 0 };
 export const MOVES = {
-  PRECISE: { COST: 2, MIN_FLIPS: 2 },
-  BRACE: { COST: 1, WEAKEN: 0.25 },
-  DOUBLE: { COST: 1, HITS: 2 },
+  PRECISE: { COST: 0, MIN_FLIPS: 0 },
+  BRACE: { COST: 0, WEAKEN: 0 },
+  DOUBLE: { COST: 0, HITS: 1 },
 };
 
 /** Bot-brain tuning — mirrors `AI` in `src/game/Constants.ts`. */
 export const AI = {
   SKILL: 0.7,
-  MOVE_CHANCE: 0.3,
+  MOVE_CHANCE: 0,
   AIM_JITTER: 0.1,
 };
 

@@ -17,6 +17,7 @@ import { getSettings, updateSettings } from './game/systems/Settings';
 import { initTelegram } from './game/net/Telegram';
 import { net } from './game/net/Net';
 import { initShell, registerServiceWorker } from './game/ui/Shell';
+import { initPortal } from './game/ui/Portal';
 
 /**
  * Phaser bootstrap for CHIPS.
@@ -67,6 +68,21 @@ net().connect({
 // Desktop chrome: fullscreen button/`F`, PWA install prompt, offline shell.
 initShell();
 registerServiceWorker();
+// Portal shell navigation (home/play/sections) around the embedded game.
+initPortal();
+
+// Boot/loading screen (courtyard style): CSS tips carousel + smooth hide
+try {
+  const hideBoot = () => {
+    const overlay = document.getElementById('boot-overlay');
+    if (!overlay || overlay.classList.contains('is-hidden')) return;
+    overlay.classList.add('is-hidden');
+    overlay.setAttribute('aria-busy', 'false');
+    window.setTimeout(() => { try { overlay.remove(); } catch {} }, 500);
+  };
+  window.addEventListener('load', () => window.setTimeout(hideBoot, 450), { once: true });
+  window.setTimeout(hideBoot, 3200); // fallback
+} catch { /* ignore */ }
 
 // Audio can only start inside a user gesture (autoplay policy) — arm it on the
 // first interaction of any kind, once, and then let the scenes play freely.
@@ -91,7 +107,7 @@ const config: Phaser.Types.Core.GameConfig = {
   parent: 'game',
   width: GAME_WIDTH,
   height: GAME_HEIGHT,
-  backgroundColor: '#06031a',
+  backgroundColor: '#0c0c0b',
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH,

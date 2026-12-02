@@ -7,17 +7,6 @@
  *   through every proxy and is trivially deployable on a free PaaS. If realtime
  *   twitch gameplay is ever added, swap this file for a WS server — the
  *   `RoomManager` is transport-agnostic.
- *
- * Endpoints
- *   GET  /api/health                 liveness probe
- *   GET  /api/config                 feature flags + shop catalog (+ bot username)
- *   GET  /api/stream?...             SSE push channel (rooms, match, wallet)
- *   POST /api/cmd                    client → server commands (see `handleCommand`)
- *   POST /api/shop/invoice           create a Telegram Stars invoice for a pack
- *   POST /api/shop/order/:id         poll order status (fallback if SSE missed)
- *   POST /api/dev/grant              dev-mode chip grant (no BOT_TOKEN)
- *   POST /api/telegram/webhook       Telegram update receiver
- *   GET  /*                          static build from ./dist (SPA fallback)
  */
 
 import http from 'node:http';
@@ -44,10 +33,42 @@ import {
   createOrder,
   drainPending,
   ensureAccount,
+  getAccount,
   getOrder,
   getLeaderboard,
   flushNow,
   submitScore,
+  accountPublic,
+  areFriends,
+  addFriendship,
+  removeFriendship,
+  listFriends,
+  createFriendRequest,
+  respondFriendRequest,
+  cancelFriendRequest,
+  listFriendRequests,
+  createGift,
+  listGifts,
+  respondGift,
+  createTrade,
+  listTrades,
+  respondTrade,
+  cancelTrade,
+  findAccountByName,
+  findAccount,
+  accountTag,
+  listMarketListings,
+  listMySoldMarketListings,
+  createMarketListing,
+  buyMarketListing,
+  cancelMarketListing,
+  ackMarketSellerCredits,
+  addChatMessage,
+  listChatMessages,
+  chatDmKey,
+  setAccountPrivacy,
+  setSharedProfile,
+  getProfileView,
 } from './store.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -56,7 +77,7 @@ const cfg = getConfig();
 
 /* ───────────────────────── client registry ───────────────────────── */
 
-/** clientId -> { res, profile, accountId, refs, lastSeen } */
+/** clientId -> { res, profile, accountId, tgUser, lastSeen } */
 const clients = new Map();
 
 function send(clientId, event) {
@@ -70,7 +91,36 @@ function send(clientId, event) {
 }
 
 function emitToAccount(accountId, event) {
-  for (const [id, c] of clients) if (c.accountId === accountId) send(id, event);
+  const id = String(accountId);
+  for (const [cid, c] of clients) if (c.accountId === id && c.res) send(cid, event);
+}
+
+function isAccountOnline(accountId) {
+  const id = String(accountId);
+  for (const c of clients.values()) if (c.accountId === id && c.res) return true;
+  return false;
+}
+
+function broadcast(event) {
+  for (const [cid, c] of clients) if (c.res) send(cid, event);
+}
+
+function sendToRoom(roomId, event) {
+  const ridRoom = String(roomId || '').toUpperCase();
+  for (const [cid, c] of clients) {
+    if (!c.res) continue;
+    if (String(rooms.membership.get(cid) || '').toUpperCase() === ridRoom) send(cid, event);
+  }
+}
+
+function pushMarketState() {
+  broadcast({ t: 'market:state', listings: listMarketListings() });
+}
+
+function onlineIdsFor(ids) {
+  const out = [];
+  for (const id of ids || []) if (isAccountOnline(id)) out.push(String(id));
+  return out;
 }
 
 function profileFor(client) {
@@ -116,14 +166,12 @@ function readBody(req) {
   });
 }
 
-/** Clamp a client-supplied forge level to the legal 1…5 range. */
 function clampLevel(value) {
   const n = Math.floor(Number(value));
   if (!Number.isFinite(n) || n < 1) return 1;
   return Math.min(5, n);
 }
 
-/** Resolve a stable account id: Telegram user when verified, else web client. */
 function resolveAccount(body) {
   const clientId = String(body.clientId || '').slice(0, 64) || crypto.randomUUID();
   let accountId = `web:${clientId}`;
@@ -138,6 +186,71 @@ function resolveAccount(body) {
   return { clientId, accountId, tgUser };
 }
 
+function toReqView(r) {
+  return { id: r.id, from: accountPublic(r.from, r.fromName), to: accountPublic(r.to, r.toName), createdAt: r.createdAt };
+}
+function toGiftView(g) {
+  return { id: g.id, from: accountPublic(g.from, g.fromName), to: accountPublic(g.to, g.toName), payload: g.payload, createdAt: g.createdAt, status: g.status };
+}
+function toTradeView(t) {
+  return { id: t.id, from: accountPublic(t.from, t.fromName), to: accountPublic(t.to, t.toName), payload: t.payload, createdAt: t.createdAt, status: t.status };
+}
+
+function toMarketListingView(l) {
+  return {
+    id: l.id,
+    seller: accountPublic(l.sellerId, l.sellerName),
+    type: l.type,
+    item: l.item,
+    price: l.price,
+    createdAt: l.createdAt,
+    status: l.status,
+    buyer: l.buyerId ? accountPublic(l.buyerId, l.buyerName) : null,
+  };
+}
+
+function friendsSnapshot(accountId) {
+  const friends = listFriends(accountId).map((f) => ({ ...f, online: isAccountOnline(f.accountId) }));
+  const reqs = listFriendRequests(accountId);
+  const gifts = listGifts(accountId);
+  const trades = listTrades(accountId);
+  const online = friends.filter((f) => f.online).map((f) => f.accountId);
+  const giftsIncoming = (gifts.incoming || []).map(toGiftView);
+  const giftsOutgoing = (gifts.outgoing || []).map(toGiftView);
+  return {
+    friends,
+    incoming: reqs.incoming,
+    outgoing: reqs.outgoing,
+    online,
+    gifts: [...giftsIncoming, ...giftsOutgoing], // compat
+    giftsIncoming,
+    giftsOutgoing,
+    tradesIncoming: (trades.incoming || []).map(toTradeView),
+    tradesOutgoing: (trades.outgoing || []).map(toTradeView),
+  };
+}
+
+function pushFriendsState(accountId) {
+  emitToAccount(accountId, { t: 'friends:state', ...friendsSnapshot(accountId) });
+}
+
+function notifyFriendshipPresence(accountId, becameOnline) {
+  const id = String(accountId);
+  const friends = listFriends(id);
+  for (const f of friends) {
+    if (!isAccountOnline(f.accountId)) continue;
+    emitToAccount(f.accountId, { t: 'presence:update', online: becameOnline ? [id] : [], offline: becameOnline ? [] : [id] });
+    // also refresh friends snapshot so online flags/counts stay consistent
+    pushFriendsState(f.accountId);
+  }
+}
+
+function ensureKnownAccount(accountId, fallbackName) {
+  let a = getAccount(accountId);
+  if (!a) a = ensureAccount(accountId, fallbackName || 'Игрок');
+  return a;
+}
+
 /* ───────────────────────── SSE ───────────────────────── */
 
 function handleStream(req, res, url) {
@@ -145,6 +258,7 @@ function handleStream(req, res, url) {
   const initData = url.searchParams.get('initData') || '';
   const { accountId, tgUser } = resolveAccount({ clientId, initData });
 
+  const wasOnline = isAccountOnline(accountId);
   const client = clients.get(clientId) || { profile: {} };
   client.res = res;
   client.accountId = accountId;
@@ -157,6 +271,7 @@ function handleStream(req, res, url) {
   };
   client.lastSeen = Date.now();
   clients.set(clientId, client);
+  ensureKnownAccount(accountId, client.profile.name);
 
   res.writeHead(200, {
     'content-type': 'text/event-stream; charset=utf-8',
@@ -172,22 +287,30 @@ function handleStream(req, res, url) {
   const pending = drainPending(accountId);
   if (pending > 0) send(clientId, { t: 'wallet:grant', amount: pending, reason: 'purchase' });
 
+  // Push social snapshot on connect.
+  try { pushFriendsState(accountId); } catch { /* ignore */ }
+  if (!wasOnline) {
+    try { notifyFriendshipPresence(accountId, true); } catch { /* ignore */ }
+  }
+
   const ping = setInterval(() => {
-    try {
-      res.write(': ping\n\n');
-    } catch {
-      /* ignore */
-    }
+    try { res.write(': ping\n\n'); } catch { /* ignore */ }
   }, 25_000);
   if (ping.unref) ping.unref();
 
   const cleanup = () => {
     clearInterval(ping);
     rooms.unwatch(clientId);
-    if (clients.get(clientId) === client) {
+    const cur = clients.get(clientId);
+    if (cur === client) {
       client.res = null;
+      // keep account/profile info briefly not necessary; remove client entry
+      clients.delete(clientId);
     }
     rooms.leave(clientId);
+    if (!isAccountOnline(accountId)) {
+      try { notifyFriendshipPresence(accountId, false); } catch { /* ignore */ }
+    }
   };
   req.on('close', cleanup);
   res.on('error', cleanup);
@@ -197,10 +320,28 @@ function handleStream(req, res, url) {
 
 async function handleCommand(body) {
   const { clientId, accountId } = resolveAccount(body);
-  const client = clients.get(clientId);
-  if (!client || !client.res) return { error: 'no_stream' };
-  const profile = profileFor(client);
+  let client = clients.get(clientId);
   const p = body.payload || {};
+  // Allow commands even when SSE stream is temporarily unavailable/disconnected.
+  // This avoids breaking chat and other actions on flaky connections/timeouts.
+  // Some room/stateful operations may still legitimately fail (e.g. not_in_room).
+  if (!client) {
+    const acc = ensureKnownAccount(accountId, String(p.name || body.name || 'Игрок'));
+    client = {
+      res: null,
+      accountId,
+      profile: {
+        name: acc?.name || String(p.name || body.name || 'Игрок'),
+        photo: acc?.photo || null,
+        bitaId: p.bitaId || null,
+        bitaLevel: clampLevel(p.bitaLevel || 1),
+      },
+      lastSeen: Date.now(),
+    };
+  } else if (!client.accountId) {
+    client.accountId = accountId;
+  }
+  const profile = profileFor(client);
 
   switch (body.type) {
     case 'hello':
@@ -235,13 +376,283 @@ async function handleCommand(body) {
     case 'match:smash':
       return rooms.smash(clientId, p.roomId, p.powerMultiplier, p.focus, p.move);
     case 'leaderboard:submit': {
-      const score = submitScore(
-        accountId,
-        profile.name,
-        p.chips,
-        p.wins,
-      );
+      const score = submitScore(accountId, profile.name, p.chips, p.wins);
       return { ok: true, chips: score.chips, wins: score.wins };
+    }
+
+    /* ───── friends / presence ───── */
+    case 'friends:sync': {
+      pushFriendsState(accountId);
+      return { ok: true, ...friendsSnapshot(accountId) };
+    }
+    case 'presence:query': {
+      const ids = Array.isArray(p.accountIds) ? p.accountIds.slice(0, 200) : [];
+      return { ok: true, online: onlineIdsFor(ids) };
+    }
+    case 'friend:request': {
+      let toId = String(p.toAccountId || '').trim();
+      let toName = String(p.toName || p.toQuery || '').trim();
+      const query = String(p.toQuery || p.toName || p.toTag || p.toAccountId || '').trim();
+      if (toId) {
+        const foundById = findAccount(toId);
+        if (foundById) { toId = foundById.id; toName = foundById.name || toName; }
+      }
+      if (!toId && query) {
+        const found = findAccount(query);
+        if (found) { toId = found.id; toName = found.name || toName; }
+      }
+      if (!toId) return { error: 'account_not_found' };
+      if (toId === accountId) return { error: 'self_action' };
+      ensureKnownAccount(toId, toName || 'Игрок');
+      const res = createFriendRequest(accountId, toId, profile.name, toName);
+      if (res.error) return { error: res.error };
+      if (res.autoAccepted) {
+        const friendA = accountPublic(toId, toName);
+        const friendB = accountPublic(accountId, profile.name);
+        emitToAccount(accountId, { t: 'friends:event', kind: 'accepted', friend: friendA });
+        emitToAccount(toId, { t: 'friends:event', kind: 'accepted', friend: friendB });
+      } else {
+        emitToAccount(toId, { t: 'friends:event', kind: 'request', request: toReqView(res.request) });
+      }
+      pushFriendsState(accountId);
+      pushFriendsState(toId);
+      return { ok: true, request: toReqView(res.request), autoAccepted: !!res.autoAccepted };
+    }
+    case 'friend:respond': {
+      const res = respondFriendRequest(accountId, p.requestId, !!p.accept);
+      if (res.error) return { error: res.error };
+      const r = res.request;
+      const fromPub = accountPublic(r.from, r.fromName);
+      const toPub = accountPublic(r.to, r.toName);
+      emitToAccount(r.from, { t: 'friends:event', kind: p.accept ? 'accepted' : 'declined', request: toReqView(r), friend: p.accept ? toPub : undefined });
+      emitToAccount(r.to, { t: 'friends:event', kind: p.accept ? 'accepted' : 'declined', request: toReqView(r), friend: p.accept ? fromPub : undefined });
+      pushFriendsState(r.from); pushFriendsState(r.to);
+      return { ok: true };
+    }
+    case 'friend:cancel': {
+      const res = cancelFriendRequest(accountId, p.requestId);
+      if (res.error) return { error: res.error };
+      const r = res.request;
+      emitToAccount(r.to, { t: 'friends:event', kind: 'cancelled', request: toReqView(r) });
+      pushFriendsState(r.from); pushFriendsState(r.to);
+      return { ok: true };
+    }
+    case 'friend:remove': {
+      const other = String(p.accountId || '').trim();
+      if (!other) return { error: 'not_found' };
+      if (!areFriends(accountId, other)) return { error: 'not_friends' };
+      removeFriendship(accountId, other);
+      emitToAccount(other, { t: 'friends:event', kind: 'removed', accountId });
+      emitToAccount(accountId, { t: 'friends:event', kind: 'removed', accountId: other });
+      pushFriendsState(accountId); pushFriendsState(other);
+      return { ok: true };
+    }
+
+    /* ───── gifts ───── */
+    case 'gift:send': {
+      let toId = String(p.toAccountId || '').trim();
+      let toName = String(p.toName || p.toQuery || '').trim();
+      const query = String(p.toQuery || p.toName || p.toTag || p.toAccountId || '').trim();
+      if (toId) {
+        const foundById = findAccount(toId);
+        if (foundById) { toId = foundById.id; toName = foundById.name || toName; }
+      }
+      if (!toId && query) {
+        const found = findAccount(query);
+        if (found) { toId = found.id; toName = found.name || toName; }
+      }
+      if (!toId) return { error: 'account_not_found' };
+      const res = createGift(accountId, toId, profile.name, toName, p.payload || {});
+      if (res.error) return { error: res.error };
+      const gv = toGiftView(res.gift);
+      emitToAccount(toId, { t: 'gift:event', kind: 'incoming', gift: gv });
+      emitToAccount(accountId, { t: 'gift:event', kind: 'sent', gift: gv });
+      pushFriendsState(accountId); pushFriendsState(toId);
+      return { ok: true, gift: gv };
+    }
+    case 'gift:claim': {
+      const res = respondGift(accountId, p.giftId, true);
+      if (res.error) return { error: res.error };
+      const gv = toGiftView(res.gift);
+      emitToAccount(res.gift.from, { t: 'gift:event', kind: 'claimed', gift: gv });
+      emitToAccount(res.gift.to, { t: 'gift:event', kind: 'claimed', gift: gv });
+      pushFriendsState(res.gift.from); pushFriendsState(res.gift.to);
+      return { ok: true, gift: gv };
+    }
+    case 'gift:decline': {
+      const res = respondGift(accountId, p.giftId, false);
+      if (res.error) return { error: res.error };
+      const gv = toGiftView(res.gift);
+      // refund sender (best-effort): send back payload as claimable gift event? simpler: emit declined and let sender client refund locally
+      emitToAccount(res.gift.from, { t: 'gift:event', kind: 'declined', gift: gv });
+      emitToAccount(res.gift.to, { t: 'gift:event', kind: 'declined', gift: gv });
+      pushFriendsState(res.gift.from); pushFriendsState(res.gift.to);
+      return { ok: true, gift: gv };
+    }
+
+    /* ───── trades ───── */
+    case 'trade:create': {
+      let toId = String(p.toAccountId || '').trim();
+      let toName = String(p.toName || p.toQuery || '').trim();
+      const query = String(p.toQuery || p.toName || p.toTag || p.toAccountId || '').trim();
+      if (toId) {
+        const foundById = findAccount(toId);
+        if (foundById) { toId = foundById.id; toName = foundById.name || toName; }
+      }
+      if (!toId && query) {
+        const found = findAccount(query);
+        if (found) { toId = found.id; toName = found.name || toName; }
+      }
+      if (!toId) return { error: 'account_not_found' };
+      const res = createTrade(accountId, toId, profile.name, toName, p.payload || {});
+      if (res.error) return { error: res.error };
+      const tv = toTradeView(res.trade);
+      emitToAccount(toId, { t: 'trade:event', kind: 'incoming', trade: tv });
+      pushFriendsState(accountId); pushFriendsState(toId);
+      return { ok: true, trade: tv };
+    }
+    case 'trade:accept': {
+      const res = respondTrade(accountId, p.tradeId, true);
+      if (res.error) return { error: res.error };
+      const tv = toTradeView(res.trade);
+      emitToAccount(res.trade.from, { t: 'trade:event', kind: 'accepted', trade: tv });
+      emitToAccount(res.trade.to, { t: 'trade:event', kind: 'accepted', trade: tv });
+      pushFriendsState(res.trade.from); pushFriendsState(res.trade.to);
+      return { ok: true, trade: tv };
+    }
+    case 'trade:decline': {
+      const res = respondTrade(accountId, p.tradeId, false);
+      if (res.error) return { error: res.error };
+      const tv = toTradeView(res.trade);
+      emitToAccount(res.trade.from, { t: 'trade:event', kind: 'declined', trade: tv });
+      emitToAccount(res.trade.to, { t: 'trade:event', kind: 'declined', trade: tv });
+      pushFriendsState(res.trade.from); pushFriendsState(res.trade.to);
+      return { ok: true, trade: tv };
+    }
+    case 'trade:cancel': {
+      const res = cancelTrade(accountId, p.tradeId);
+      if (res.error) return { error: res.error };
+      const tv = toTradeView(res.trade);
+      emitToAccount(res.trade.to, { t: 'trade:event', kind: 'cancelled', trade: tv });
+      pushFriendsState(res.trade.from); pushFriendsState(res.trade.to);
+      return { ok: true, trade: tv };
+    }
+
+    /* ───── marketplace ───── */
+    case 'market:list':
+    case 'market:sync': {
+      return { ok: true, listings: listMarketListings(), mySold: listMySoldMarketListings(accountId) };
+    }
+    case 'market:create': {
+      const res = createMarketListing(accountId, profile.name, p || {});
+      if (res.error) return { error: res.error };
+      const lv = toMarketListingView(res.listing);
+      pushMarketState();
+      return { ok: true, listing: lv };
+    }
+    case 'market:buy': {
+      const res = buyMarketListing(accountId, profile.name, p.listingId);
+      if (res.error) return { error: res.error };
+      const lv = toMarketListingView(res.listing);
+      // notify seller and broadcast update
+      emitToAccount(res.listing.sellerId, { t: 'market:event', kind: 'sold', listing: lv });
+      emitToAccount(accountId, { t: 'market:event', kind: 'bought', listing: lv });
+      pushMarketState();
+      return { ok: true, listing: lv };
+    }
+    case 'market:cancel': {
+      const res = cancelMarketListing(accountId, p.listingId);
+      if (res.error) return { error: res.error };
+      const lv = toMarketListingView(res.listing);
+      pushMarketState();
+      return { ok: true, listing: lv };
+    }
+    case 'market:ack': {
+      const ids = Array.isArray(p.listingIds) ? p.listingIds : (p.listingId ? [p.listingId] : []);
+      return ackMarketSellerCredits(accountId, ids);
+    }
+
+    /* ───── chat ───── */
+    case 'chat:send': {
+      const scope = String(p.scope || '').trim();
+      const text = String(p.text || '');
+      if (scope === 'global') {
+        const res = addChatMessage({ scope: 'global', fromId: accountId, fromName: profile.name, text });
+        if (res.error) return { error: res.error };
+        const msg = res.message;
+        broadcast({ t: 'chat:message', msg });
+        return { ok: true, message: msg };
+      }
+      if (scope === 'room') {
+        const ridRoom = String(p.roomId || rooms.membership.get(clientId) || '').trim().toUpperCase();
+        if (!ridRoom) return { error: 'invalid_room' };
+        const memberRoom = String(rooms.membership.get(clientId) || '').toUpperCase();
+        if (memberRoom !== ridRoom) return { error: 'not_in_room' };
+        const res = addChatMessage({ scope: 'room', roomId: ridRoom, fromId: accountId, fromName: profile.name, text });
+        if (res.error) return { error: res.error };
+        const msg = res.message;
+        sendToRoom(ridRoom, { t: 'chat:message', msg });
+        return { ok: true, message: msg };
+      }
+      if (scope === 'dm') {
+        const qRaw = String(p.toQuery || p.to || p.toTag || p.toName || '').trim();
+        const q = qRaw.replace(/^@/, '');
+        const target = q ? findAccount(q) : (p.toAccountId ? findAccount(String(p.toAccountId)) : null);
+        if (!target) return { error: 'chat_target_not_found' };
+        if (String(target.id) === String(accountId)) return { error: 'invalid_target' };
+        const res = addChatMessage({ scope: 'dm', fromId: accountId, fromName: profile.name, toId: target.id, toName: target.name, text });
+        if (res.error) return { error: res.error };
+        const msg = res.message;
+        emitToAccount(accountId, { t: 'chat:message', msg });
+        emitToAccount(target.id, { t: 'chat:message', msg });
+        return { ok: true, message: msg };
+      }
+      return { error: 'invalid_scope' };
+    }
+
+    case 'chat:history': {
+      const scope = String(p.scope || '').trim();
+      const limit = p.limit;
+      if (scope === 'global') {
+        return listChatMessages({ scope: 'global', limit });
+      }
+      if (scope === 'room') {
+        const ridRoom = String(p.roomId || rooms.membership.get(clientId) || '').trim().toUpperCase();
+        if (!ridRoom) return { error: 'invalid_room' };
+        const memberRoom = String(rooms.membership.get(clientId) || '').toUpperCase();
+        if (memberRoom !== ridRoom) return { error: 'not_in_room' };
+        return listChatMessages({ scope: 'room', roomId: ridRoom, limit });
+      }
+      if (scope === 'dm') {
+        const qRaw = String(p.withQuery || p.with || p.withTag || p.withName || '').trim();
+        const q = qRaw.replace(/^@/, '');
+        const target = q ? findAccount(q) : (p.withAccountId ? findAccount(String(p.withAccountId)) : null);
+        if (!target) return { error: 'chat_target_not_found' };
+        return listChatMessages({ scope: 'dm', accountId, withAccountId: target.id, dmKey: chatDmKey(accountId, target.id), limit });
+      }
+      return { error: 'invalid_scope' };
+    }
+
+    /* ───── profiles / privacy ───── */
+    case 'profile:sync': {
+      const privacy = p.privacy || null;
+      const profile = p.profile || {};
+      const res = setSharedProfile(accountId, profile, privacy);
+      if (res.error) return { error: res.error };
+      return { ok: true, privacy: res.privacy, profileUpdatedAt: res.profileUpdatedAt };
+    }
+    case 'profile:privacy': {
+      const privacy = setAccountPrivacy(accountId, p.privacy || {});
+      return { ok: true, privacy };
+    }
+    case 'profile:get': {
+      const qRaw = String(p.query || p.accountId || p.tag || p.name || '').trim();
+      let target = qRaw ? findAccount(qRaw) : null;
+      if (!target && p.accountId) target = findAccount(String(p.accountId));
+      if (!target) return { error: 'account_not_found' };
+      const res = getProfileView(target.id, accountId);
+      if (res.error) return { error: res.error };
+      return { ok: true, profile: res.profile };
     }
 
     default:
@@ -283,7 +694,6 @@ async function handleInvoice(body) {
   }
 }
 
-/** Credit a paid order exactly once. */
 function grantOrder(orderId, meta) {
   const order = getOrder(orderId);
   if (!order) return null;
@@ -298,8 +708,6 @@ function grantOrder(orderId, meta) {
   return order;
 }
 
-/* ───────────────────────── Telegram webhook ───────────────────────── */
-
 async function handleWebhook(update) {
   try {
     if (update.pre_checkout_query) {
@@ -311,10 +719,7 @@ async function handleWebhook(update) {
       const sp = msg.successful_payment;
       const order = grantOrder(sp.invoice_payload, sp);
       if (order && msg.chat) {
-        await sendMessage(
-          msg.chat.id,
-          `✅ Оплата получена! Зачислено <b>${order.chips}</b> фишек. Вернитесь в игру.`,
-        );
+        await sendMessage(msg.chat.id, `✅ Оплата получена! Зачислено <b>${order.chips}</b> фишек. Вернитесь в игру.`);
       }
       return;
     }
@@ -363,7 +768,7 @@ function serveStatic(req, res, url) {
   let filePath = path.join(DIST_DIR, safe);
   if (!filePath.startsWith(DIST_DIR)) filePath = path.join(DIST_DIR, 'index.html');
   if (!fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
-    filePath = path.join(DIST_DIR, 'index.html'); // SPA fallback
+    filePath = path.join(DIST_DIR, 'index.html');
   }
   const ext = path.extname(filePath).toLowerCase();
   res.writeHead(200, { 'content-type': MIME[ext] || 'application/octet-stream' });
@@ -406,9 +811,6 @@ const server = http.createServer(async (req, res) => {
   if (pathname === '/api/cmd' && req.method === 'POST') {
     const body = await readBody(req);
     const result = await handleCommand(body);
-    // Game-level rejections (out-of-turn, missing room, …) are normal traffic,
-    // not HTTP failures — answer 200 and let the client read `result.error`.
-    // Returning 4xx here would spam the browser console for routine actions.
     return json(res, 200, result);
   }
 
@@ -440,7 +842,6 @@ const server = http.createServer(async (req, res) => {
     return json(res, 200, { ok: true });
   }
 
-  // everything else → static SPA
   return serveStatic(req, res, url);
 });
 

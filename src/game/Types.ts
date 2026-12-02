@@ -53,40 +53,55 @@ export interface ChipInstance {
   defId: string;
   /** true = face up (перевёрнута, "выбита"); false = рубашкой вверх. */
   faceUp: boolean;
+  /**
+   * Accumulated "удача" while this chip remains in the stack.
+   * In asset mechanics: each throw after which the chip stayed in the stack
+   * increases its luck/chance on future throws.
+   */
+  luck?: number;
 }
 
 export type MatchStatus = 'active' | 'finished';
 
 export type SmashOutcome = 'flipped' | 'none';
+export type TossFace = 'up' | 'down';
 
-/** Per-turn record, useful for the battle log and replays. */
+/** Opening toss (разыгрыш первого хода) — hit a separate chip to decide who goes first. */
+export interface TossState {
+  /** Winner seat index once decided, else null while tossing/rethrowing. */
+  winner: number | null;
+  /** Toss result per player for the current toss round. */
+  results: Array<TossFace | null>;
+}
+
+/** Per-action record, useful for the battle log, replays and UI. */
 export interface SmashReport {
+  /** 'smash' for normal stack play, 'toss' for opening toss on a separate chip. */
+  kind?: 'smash' | 'toss';
   playerIndex: 0 | 1;
-  /** Chips that flipped face-up this smash (collected by the smasher). */
+  /** Chips that flipped face-up this smash (collected by the smasher). Empty for toss. */
   flipped: ChipInstance[];
-  /** Stack indices that flipped — lets the renderer animate the right chips. */
+  /** Stack indices that flipped — lets the renderer animate the right chips. Empty for toss. */
   flippedIndices: number[];
   /** Bonus chip routed to the collection (not the pot), if any. */
   bonus: ChipInstance | null;
-  /** Chips still face-down after the smash. */
+  /** Chips still face-down after the action. */
   remaining: number;
   outcome: SmashOutcome;
-  /** Special move that produced this pass («двойной удар» yields two reports). */
-  move?: MoveKind;
-  /** This pass was weakened by the opponent's «отбой». */
-  weakened?: boolean;
-  /** «Точный удар» had to force the flip (the roll came up short). */
-  precise?: boolean;
+  /** How many chips flew off the table/field on an overpowered hit and returned to the stack. */
+  flewOff?: number;
+  /** Toss result when kind === 'toss'. */
+  toss?: TossFace;
 }
 
-/** A special move a player may spend on a turn («спец-удары»). */
-export type MoveKind = 'normal' | 'precise' | 'brace' | 'double';
+/** Legacy move kind kept for compatibility in old UI/protocol code paths. */
+export type MoveKind = 'normal';
 
 export interface PlayerState {
   index: 0 | 1;
   name: string;
   isAI: boolean;
-  /** Bita id used this match (null = bare hand). */
+  /** Bita id used this match (null = bare hand / throw mode). */
   bitaId: string | null;
   /** Bita upgrade level (1…5) — carries the forge bonus into a match. */
   bitaLevel: number;
@@ -94,16 +109,6 @@ export interface PlayerState {
   collected: ChipInstance[];
   /** Total chips anted at match start. */
   anted: number;
-  /**
-   * Extra aim bonus left on this player by the previous player's whiff
-   * («переход»). Consumed by their next smash.
-   */
-  focusBonus: number;
-  /**
-   * Power penalty (0…1) waiting on this player's next smash — dealt by the
-   * previous player's «отбой». Consumed by their next smash.
-   */
-  brace: number;
 }
 
 /** Everything needed to render and drive a match. */
@@ -117,12 +122,16 @@ export interface MatchState {
   stake: number;
   turn: number;
   log: SmashReport[];
+  /** Opening toss state (separate chip) while deciding first player. */
+  toss?: TossState | null;
 }
 
 /** Persisted player profile. */
 export interface PlayerProfile {
   version: number;
   name: string;
+  /** Epoch ms when this local profile was created. */
+  createdAt: number;
   balance: number;
   /** defId -> count of owned chips. */
   inventory: Record<string, number>;
@@ -137,9 +146,41 @@ export interface PlayerProfile {
   seriesClaimed: string[];
   /** Today's daily quests (rolled on first use of the day). */
   quests: QuestsState;
+  /** 30-day login gift calendar progress (misses do not reset progress). */
+  loginCalendar: LoginCalendarState;
+  /** Local YYYY-MM-DD of the last free daily wheel spin (once per day). */
+  lastWheelDay: string;
+  /** Daily "Бита (тренировка)" attempts (rewarded attempts per day). */
+  bitaTraining: BitaTrainingState;
   stats: PlayerStats;
   /** Persisted local leaderboard (best results). */
   leaderboard: LeaderboardEntry[];
+  /** Friends added by the player (local). */
+  friends: FriendEntry[];
+  /** Season top-reward claims by season key (YYYY-MM) -> tier id. */
+  seasonTopClaims: Record<string, string>;
+}
+
+/** Daily "Бита (тренировка)" state. */
+export interface BitaTrainingState {
+  /** Local YYYY-MM-DD day key. */
+  day: string;
+  /** Rewarded attempts consumed today (draws do not consume). */
+  completed: number;
+}
+
+/** 30-day login gift calendar state. */
+export interface LoginCalendarState {
+  /** Number of rewards claimed in the current 30-day cycle (0..30). */
+  index: number;
+  /** Local YYYY-MM-DD date of the last claim, or '' if never claimed. */
+  lastClaimDay: string;
+  /** Number of fully completed 30-day cycles. */
+  cycle: number;
+  /** Local YYYY-MM-DD when the current cycle started (for 45-day expiry). */
+  cycleStartedDay: string;
+  /** Local YYYY-MM-DD of the last day the player was seen/opened the calendar. */
+  lastSeenDay: string;
 }
 
 /** One daily quest of the three offered each day. */
@@ -174,6 +215,17 @@ export interface LeaderboardEntry {
   name: string;
   chips: number;
   at: number;
+}
+
+/** Local friend entry (by display name, optionally linked to online account). */
+export interface FriendEntry {
+  name: string;
+  addedAt: number;
+  /** Online account id (tg:* or web:*) when known/linked. */
+  accountId?: string;
+  /** Local relationship state: local-only or linked/accepted. */
+  status?: 'local' | 'friend' | 'outgoing' | 'incoming';
+  requestId?: string;
 }
 
 /** Global leaderboard row (server-side, per account). */

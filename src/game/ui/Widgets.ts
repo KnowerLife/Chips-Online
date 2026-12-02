@@ -1,7 +1,6 @@
 import Phaser from 'phaser';
-import { MOVES } from '../Constants';
 import type { MoveKind } from '../Types';
-import { COLORS, FONT_FAMILY, darken, heatColor, lighten } from './Theme';
+import { COLORS, DISPLAY_FONT_FAMILY, FONT_FAMILY, darken, heatColor, lighten } from './Theme';
 import { audio } from './Audio';
 
 /* ───────────────────────── buttons ───────────────────────── */
@@ -25,7 +24,7 @@ export interface ButtonOptions {
 }
 
 const VARIANT_FILL: Record<ButtonVariant, number> = {
-  gold: COLORS.goldDeep,
+  gold: COLORS.goldNum,
   success: COLORS.emeraldDeep,
   danger: COLORS.redDeep,
   cyan: COLORS.cyanDeep,
@@ -35,6 +34,11 @@ const VARIANT_FILL: Record<ButtonVariant, number> = {
 
 const SIZE_H: Record<ButtonSize, number> = { sm: 40, md: 54, lg: 68 };
 const SIZE_FONT: Record<ButtonSize, number> = { sm: 13, md: 17, lg: 22 };
+
+function defaultTextColor(variant: ButtonVariant, fill: number): string {
+  if (variant === 'gold' || fill === COLORS.goldNum || fill === COLORS.goldDeep) return '#141412';
+  return COLORS.text;
+}
 
 /**
  * Minimum touch/click target per platform guidance (Apple HIG / Material / our
@@ -70,23 +74,25 @@ export class Button extends Phaser.GameObjects.Container {
     super(scene, x, y);
 
     const size = opts.size ?? 'md';
+    const variant = opts.variant ?? 'ghost';
+    (this as unknown as { variant: ButtonVariant }).variant = variant;
     this.btnWidth = opts.width ?? 220;
     this.btnHeight = Math.max(opts.height ?? SIZE_H[size], MIN_TOUCH_TARGET);
-    this.radius = opts.radius ?? Math.min(18, this.btnHeight / 2.6);
-    this.baseFill = opts.fill ?? VARIANT_FILL[opts.variant ?? 'ghost'];
-    this.hasGlow = opts.glow ?? (opts.variant ?? 'ghost') !== 'ghost';
+    this.radius = opts.radius ?? Math.min(14, this.btnHeight / 3);
+    this.baseFill = opts.fill ?? VARIANT_FILL[variant];
+    this.hasGlow = opts.glow ?? variant === 'gold';
 
     this.bg = scene.add.graphics();
     this.label = scene.add
       .text(0, 0, text, {
         fontFamily: FONT_FAMILY,
         fontSize: `${opts.fontSize ?? SIZE_FONT[size]}px`,
-        color: opts.textColor ?? COLORS.text,
+        color: opts.textColor ?? defaultTextColor(variant, this.baseFill),
         align: 'center',
         fontStyle: 'bold',
       })
       .setOrigin(0.5);
-    this.label.setShadow(0, 2, '#00000099', 3);
+    this.label.setShadow(0, 1, '#00000066', 2);
 
     this.add([this.bg, this.label]);
     this.redraw();
@@ -143,31 +149,31 @@ export class Button extends Phaser.GameObjects.Container {
 
     g.clear();
 
-    // Soft outer glow (modern, restrained).
+    // Soft outer glow (restrained).
     if (this.hasGlow && !this.disabled) {
-      g.fillStyle(fill, 0.18);
-      g.fillRoundedRect(x - 5, y - 2, w + 10, h + 8, r + 6);
+      g.fillStyle(fill, 0.12);
+      g.fillRoundedRect(x - 4, y - 2, w + 8, h + 8, r + 4);
     }
 
-    // Subtle depth shadow.
-    g.fillStyle(0x000000, 0.28);
+    // Depth shadow.
+    g.fillStyle(0x000000, 0.3);
     g.fillRoundedRect(x, y + 4, w, h, r);
 
-    // Body gradient (cleaner, more modern).
-    g.fillGradientStyle(lighten(fill, 0.22), lighten(fill, 0.08), darken(fill, 0.08), darken(fill, 0.22), 1);
+    // Body (bolder, flatter).
+    const top = this.disabled ? darken(fill, 0.15) : lighten(fill, 0.1);
+    const bottom = this.disabled ? darken(fill, 0.25) : darken(fill, 0.18);
+    g.fillGradientStyle(top, top, bottom, bottom, 1);
     g.fillRoundedRect(x, y, w, h, r);
 
-    // Top highlight.
-    g.fillStyle(0xffffff, this.disabled ? 0.04 : 0.12);
-    g.fillRoundedRect(x + 3, y + 3, w - 6, h * 0.38, Math.max(6, r - 3));
+    // Subtle top sheen.
+    g.fillStyle(0xffffff, this.disabled ? 0.03 : 0.08);
+    g.fillRoundedRect(x + 3, y + 3, w - 6, Math.max(6, h * 0.28), Math.max(4, r - 3));
 
-    // Inner rim.
-    g.lineStyle(1.5, this.disabled ? COLORS.stroke : lighten(fill, 0.45), 0.75);
-    g.strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, Math.max(4, r - 1));
-
-    // Outer rim.
-    g.lineStyle(1.5, this.disabled ? COLORS.stroke : lighten(fill, 0.6), 0.95);
+    // Rims.
+    g.lineStyle(1.5, this.disabled ? COLORS.stroke : darken(fill, 0.1), 0.9);
     g.strokeRoundedRect(x, y, w, h, r);
+    g.lineStyle(1, this.disabled ? COLORS.stroke : lighten(fill, 0.28), 0.45);
+    g.strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, Math.max(4, r - 1));
 
     this.label.setY(this.pressed ? 1 : 0);
   }
@@ -195,7 +201,8 @@ export class Button extends Phaser.GameObjects.Container {
   setEnabled(): this {
     this.disabled = false;
     this.setAlpha(1);
-    this.label.setColor(COLORS.text);
+    const variant = (this as unknown as { variant?: ButtonVariant }).variant ?? 'ghost';
+    this.label.setColor(defaultTextColor(variant, this.baseFill));
     this.setInteractive(
       new Phaser.Geom.Rectangle(-this.btnWidth / 2, -this.btnHeight / 2, this.btnWidth, this.btnHeight),
       Phaser.Geom.Rectangle.Contains,
@@ -330,36 +337,32 @@ export class HoldPad extends Phaser.GameObjects.Container {
     g.clear();
 
     if (this.hasGlow && this.enabled) {
-      g.fillStyle(this.charged ? heat : fill, 0.2);
-      g.fillRoundedRect(x - 6, y - 2, w + 12, h + 10, r + 6);
+      g.fillStyle(this.charged ? heat : fill, 0.14);
+      g.fillRoundedRect(x - 4, y - 2, w + 8, h + 8, r + 4);
     }
 
-    // Subtle depth shadow.
-    g.fillStyle(0x000000, 0.3);
+    g.fillStyle(0x000000, 0.32);
     g.fillRoundedRect(x, y + 4, w, h, r);
 
-    // Body gradient.
-    g.fillGradientStyle(lighten(fill, 0.22), lighten(fill, 0.08), darken(fill, 0.08), darken(fill, 0.22), 1);
+    g.fillGradientStyle(lighten(fill, 0.1), lighten(fill, 0.04), darken(fill, 0.1), darken(fill, 0.18), 1);
     g.fillRoundedRect(x, y, w, h, r);
 
     // Live charge fill (sweeps with the held power).
     if (this.enabled && this.progress > 0.001) {
       const cw = Math.max(w * this.progress, 12);
-      g.fillStyle(heat, this.charged ? 0.92 : 0.5);
+      g.fillStyle(heat, this.charged ? 0.9 : 0.45);
       g.fillRoundedRect(x, y, cw, h, r);
-      g.fillStyle(0xffffff, 0.12);
-      g.fillRoundedRect(x + 3, y + 3, Math.max(cw - 6, 6), h * 0.36, Math.max(6, r - 3));
+      g.fillStyle(0xffffff, 0.08);
+      g.fillRoundedRect(x + 3, y + 3, Math.max(cw - 6, 6), h * 0.3, Math.max(6, r - 3));
     }
 
-    // Top highlight.
-    g.fillStyle(0xffffff, this.enabled ? 0.11 : 0.04);
-    g.fillRoundedRect(x + 3, y + 3, w - 6, h * 0.36, Math.max(6, r - 3));
+    g.fillStyle(0xffffff, this.enabled ? 0.07 : 0.03);
+    g.fillRoundedRect(x + 3, y + 3, w - 6, h * 0.28, Math.max(6, r - 3));
 
-    // Rims.
-    g.lineStyle(1.5, this.enabled ? lighten(fill, 0.45) : COLORS.stroke, 0.75);
-    g.strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, Math.max(4, r - 1));
-    g.lineStyle(1.5, this.enabled ? lighten(fill, 0.6) : COLORS.stroke, 0.95);
+    g.lineStyle(1.5, this.enabled ? darken(fill, 0.08) : COLORS.stroke, 0.9);
     g.strokeRoundedRect(x, y, w, h, r);
+    g.lineStyle(1, this.enabled ? lighten(fill, 0.22) : COLORS.stroke, 0.4);
+    g.strokeRoundedRect(x + 1, y + 1, w - 2, h - 2, Math.max(4, r - 1));
   }
 }
 
@@ -375,7 +378,7 @@ export interface PanelOptions {
   glass?: boolean;
 }
 
-/** A glassy rounded panel with an optional lit rim and glow. */
+/** A rounded panel with an optional rim and glow. */
 export function panel(
   scene: Phaser.Scene,
   x: number,
@@ -383,7 +386,7 @@ export function panel(
   w: number,
   h: number,
   fill: number = COLORS.panel,
-  radius = 18,
+  radius = 16,
   opts: PanelOptions = {},
 ): Phaser.GameObjects.Graphics {
   const g = scene.add.graphics();
@@ -391,25 +394,25 @@ export function panel(
   const gy = y - h / 2;
 
   if (opts.glow !== undefined) {
-    g.fillStyle(opts.glow, 0.16);
-    g.fillRoundedRect(gx - 6, gy - 4, w + 12, h + 12, radius + 6);
+    g.fillStyle(opts.glow, 0.08);
+    g.fillRoundedRect(gx - 4, gy - 3, w + 8, h + 8, radius + 4);
   }
 
-  // Subtle drop shadow for depth.
-  g.fillStyle(0x000000, 0.22);
-  g.fillRoundedRect(gx, gy + 5, w, h, radius);
+  // Drop shadow.
+  g.fillStyle(0x000000, 0.26);
+  g.fillRoundedRect(gx, gy + 4, w, h, radius);
 
-  g.fillGradientStyle(lighten(fill, 0.08), fill, darken(fill, 0.12), darken(fill, 0.18), 1);
+  g.fillGradientStyle(lighten(fill, 0.04), fill, darken(fill, 0.08), darken(fill, 0.14), 1);
   g.fillRoundedRect(gx, gy, w, h, radius);
 
   if (opts.glass !== false) {
-    g.fillStyle(0xffffff, 0.045);
-    g.fillRoundedRect(gx + 3, gy + 3, w - 6, h * 0.38, Math.max(6, radius - 4));
+    g.fillStyle(0xffffff, 0.03);
+    g.fillRoundedRect(gx + 3, gy + 3, w - 6, h * 0.3, Math.max(6, radius - 4));
   }
 
   g.lineStyle(1.5, opts.rim ?? COLORS.strokeHi, opts.rimAlpha ?? 0.55);
   g.strokeRoundedRect(gx, gy, w, h, radius);
-  g.lineStyle(1, lighten(fill, 0.25), 0.22);
+  g.lineStyle(1, lighten(fill, 0.18), 0.18);
   g.strokeRoundedRect(gx + 1, gy + 1, w - 2, h - 2, Math.max(4, radius - 1));
   return g;
 }
@@ -442,13 +445,14 @@ export function heading(
 ): Phaser.GameObjects.Text {
   const t = scene.add
     .text(x, y, text, {
-      fontFamily: FONT_FAMILY,
+      fontFamily: DISPLAY_FONT_FAMILY,
       fontSize: `${size}px`,
       color,
       fontStyle: 'bold',
     })
     .setOrigin(0.5);
-  t.setShadow(0, 3, '#000000aa', 6);
+  t.setShadow(0, 3, '#000000cc', 8);
+  t.setStroke('#0c0c0b', 3);
   return t;
 }
 
@@ -474,20 +478,20 @@ export function modal(
   const mh = opts.height ?? 460;
 
   const backdrop = scene.add
-    .rectangle(W / 2, H / 2, W, H, 0x05030f, 0.78)
+    .rectangle(W / 2, H / 2, W, H, 0x090908, 0.82)
     .setInteractive()
     .setDepth(2000);
 
   const root = scene.add.container(W / 2, H / 2).setDepth(2010);
-  const frame = panel(scene, 0, 0, mw, mh, COLORS.panel, 24, {
-    glow: COLORS.violetDeep,
+  const frame = panel(scene, 0, 0, mw, mh, COLORS.panel, 20, {
+    glow: COLORS.goldNum,
     rim: COLORS.strokeGold,
-    rimAlpha: 0.5,
+    rimAlpha: 0.45,
   });
   root.add(frame);
-  const t = heading(scene, 0, -mh / 2 + 34, title, 20, COLORS.goldText);
+  const t = heading(scene, 0, -mh / 2 + 34, title, 22, COLORS.goldText);
   t.setWordWrapWidth(mw - 48, false);
-  if (t.width > mw - 48) t.setFontSize(17);
+  if (t.width > mw - 48) t.setFontSize(18);
   root.add(t);
 
   const close = (): void => {
@@ -508,139 +512,38 @@ export function modal(
   return { root, close };
 }
 
-/* ───────────────────────── special moves ───────────────────────── */
-
-/** The three special moves, in display order. */
-const MOVE_DEFS: { move: MoveKind; label: string; cost: number }[] = [
-  { move: 'precise', label: '🎯 Точный', cost: MOVES.PRECISE.COST },
-  { move: 'brace', label: '🛡 Отбой', cost: MOVES.BRACE.COST },
-  { move: 'double', label: '⚡ Двойной', cost: MOVES.DOUBLE.COST },
-];
+/* ───────────────────────── special moves (legacy stub) ───────────────────────── */
 
 export interface MoveBarOptions {
-  /** Width of a single pill. */
   width?: number;
   height?: number;
-  /** Horizontal gap between pills. */
   gap?: number;
-  /** Called when the player arms (or disarms) a move. */
   onPick?: (move: MoveKind) => void;
-  /** Called when the player taps a move they cannot afford. */
   onDenied?: (move: MoveKind) => void;
 }
 
 /**
- * The special-move picker («спец-удары»): three pills that sit above the smash
- * pad. Tapping arms a move for the *next* smash; tapping it again disarms it.
- *
- * Moves the player cannot afford stay clickable but dimmed, so the scene can
- * explain *why* nothing happened instead of silently swallowing the tap.
+ * Legacy special-move picker stub.
+ * Asset-aligned mechanics removed special moves; kept as no-op for compatibility.
  */
 export class MoveBar extends Phaser.GameObjects.Container {
-  private readonly pills: { move: MoveKind; cost: number; btn: Button }[] = [];
-  private chosen: MoveKind = 'normal';
-  private chips = 0;
-
   constructor(
     scene: Phaser.Scene,
     x: number,
     y: number,
-    private readonly opts: MoveBarOptions = {},
+    _opts: MoveBarOptions = {},
   ) {
     super(scene, x, y);
-
-    const width = opts.width ?? 130;
-    const height = opts.height ?? 34;
-    const gap = opts.gap ?? 15;
-    const step = width + gap;
-    const left = -((MOVE_DEFS.length - 1) * step) / 2;
-
-    MOVE_DEFS.forEach((def, i) => {
-      const btn = new Button(
-        scene,
-        left + i * step,
-        0,
-        `${def.label} ${def.cost}🪙`,
-        () => this.toggle(def.move),
-        { width, height, variant: 'ghost', fontSize: 12, radius: 12 },
-      );
-      this.pills.push({ move: def.move, cost: def.cost, btn });
-      this.add(btn);
-    });
-
     scene.add.existing(this);
-    this.setAffordable(0);
+    this.setVisible(false);
   }
 
-  /** Tell the bar how many chips the current player has flipped so far. */
-  setAffordable(chips: number): void {
-    this.chips = Math.max(0, chips);
-    for (const p of this.pills) {
-      const ok = this.chips >= p.cost;
-      p.btn.setAlpha(ok ? 1 : 0.42);
-      p.btn.label.setColor(ok ? COLORS.text : COLORS.dim);
-    }
-    if (this.chosen !== 'normal' && !this.canAfford(this.chosen)) this.chosen = 'normal';
-    this.redraw();
-  }
-
-  /** The move armed for the next smash (`normal` = no move). */
-  get picked(): MoveKind {
-    return this.chosen;
-  }
-
-  /** Disable the whole picker (e.g. while it is not the player's turn). */
-  setEnabled(enabled: boolean): void {
-    for (const p of this.pills) {
-      if (enabled) p.btn.setEnabled();
-      else p.btn.setDisabled();
-    }
-    if (enabled) this.setAffordable(this.chips);
-  }
-
-  /** Disarm (called after a turn has been played). */
-  clear(): void {
-    this.chosen = 'normal';
-    this.redraw();
-  }
-
-  /** Arm one move programmatically (used by the AI). */
-  select(move: MoveKind): void {
-    this.chosen = this.canAfford(move) ? move : 'normal';
-    this.redraw();
-  }
-
-  /**
-   * Player-facing programmatic pick (keyboard `1…3`). Unlike `select`, it
-   * reports denial and fires `onPick`, exactly like tapping the pill.
-   */
-  choose(move: MoveKind): void {
-    this.toggle(move);
-  }
-
-  private canAfford(move: MoveKind): boolean {
-    const pill = this.pills.find((p) => p.move === move);
-    return !!pill && this.chips >= pill.cost;
-  }
-
-  private toggle(move: MoveKind): void {
-    if (!this.canAfford(move)) {
-      audio.error();
-      this.opts.onDenied?.(move);
-      return;
-    }
-    this.chosen = this.chosen === move ? 'normal' : move;
-    this.redraw();
-    this.opts.onPick?.(this.chosen);
-  }
-
-  private redraw(): void {
-    for (const p of this.pills) {
-      const armed = p.move === this.chosen;
-      p.btn.setFill(armed ? COLORS.goldDeep : COLORS.panelAlt);
-      p.btn.label.setColor(armed ? '#2a1a00' : COLORS.text);
-    }
-  }
+  setAffordable(_chips: number): void {}
+  get picked(): MoveKind { return 'normal'; }
+  setEnabled(_enabled: boolean): void {}
+  clear(): void {}
+  select(_move: MoveKind): void {}
+  choose(_move: MoveKind): void {}
 }
 
 /**
@@ -659,25 +562,25 @@ export function toast(
   const w = Math.min(W - 32, message.length * 9.5 + 60);
   const h = 46;
   const g = scene.add.graphics();
-  g.fillStyle(0x000000, 0.45);
+  g.fillStyle(0x000000, 0.5);
   g.fillRoundedRect(-w / 2 - 3, -h / 2 + 3, w + 6, h, h / 2);
-  g.fillGradientStyle(lighten(color, 0.08), color, darken(color, 0.12), darken(color, 0.2), 1);
+  g.fillGradientStyle(lighten(color, 0.06), color, darken(color, 0.1), darken(color, 0.18), 1);
   g.fillRoundedRect(-w / 2, -h / 2, w, h, h / 2);
-  g.fillStyle(0xffffff, 0.1);
-  g.fillRoundedRect(-w / 2 + 4, -h / 2 + 3, w - 8, h * 0.34, h / 2);
-  g.lineStyle(1.5, lighten(color, 0.5), 0.9);
+  g.fillStyle(0xffffff, 0.06);
+  g.fillRoundedRect(-w / 2 + 4, -h / 2 + 3, w - 8, h * 0.28, h / 2);
+  g.lineStyle(1.5, lighten(color, 0.35), 0.8);
   g.strokeRoundedRect(-w / 2, -h / 2, w, h, h / 2);
   const t = scene.add
     .text(0, 0, message, {
       fontFamily: FONT_FAMILY,
       fontSize: '14px',
-      color: '#ffffff',
+      color: color === COLORS.goldNum ? '#141412' : '#f6f1e4',
       align: 'center',
       fontStyle: 'bold',
       wordWrap: { width: w - 28 },
     })
     .setOrigin(0.5);
-  t.setShadow(0, 2, '#00000088', 3);
+  t.setShadow(0, 1, '#00000066', 2);
   c.add([g, t]);
   c.setScale(0.92);
   scene.tweens.add({ targets: c, scale: 1, duration: 160, ease: 'Back.easeOut' });

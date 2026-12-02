@@ -9,6 +9,7 @@
  */
 
 export type UiSize = 'compact' | 'normal' | 'large';
+export type TableTheme = 'yard' | 'court' | 'wood';
 
 export interface GameSettings {
   /** Master mute for all synthesised SFX. */
@@ -19,11 +20,14 @@ export interface GameSettings {
   uiSize: UiSize;
   /** Show hover tooltips for chips (weight / value / flip chance). */
   tooltips: boolean;
+  /** Visual theme for the match table/arena. */
+  tableTheme: TableTheme;
 }
 
 export const SETTINGS_STORAGE_KEY = 'chips.settings.v1';
 
 export const UI_SIZES: readonly UiSize[] = ['compact', 'normal', 'large'] as const;
+export const TABLE_THEMES: readonly TableTheme[] = ['yard', 'court', 'wood'] as const;
 
 /** The initial value, seeding `reduceMotion` from the OS preference. */
 function defaults(): GameSettings {
@@ -35,12 +39,26 @@ function defaults(): GameSettings {
   } catch {
     /* matchMedia can be unavailable / throw in odd embeddings */
   }
-  return { muted: false, reduceMotion, uiSize: 'normal', tooltips: true };
+  return { muted: false, reduceMotion, uiSize: 'normal', tooltips: true, tableTheme: 'yard' };
 }
 
 /** Validate one unknown value as a `UiSize`. */
 function asUiSize(value: unknown, fallback: UiSize): UiSize {
   return value === 'compact' || value === 'normal' || value === 'large' ? value : fallback;
+}
+
+/** Validate one unknown value as a `TableTheme`. */
+function asTableTheme(value: unknown, fallback: TableTheme): TableTheme {
+  return value === 'yard' || value === 'court' || value === 'wood' ? value : fallback;
+}
+
+export function tableThemeLabel(theme: TableTheme): string {
+  switch (theme) {
+    case 'court': return 'Площадка';
+    case 'wood': return 'Дерево';
+    case 'yard':
+    default: return 'Двор';
+  }
 }
 
 /**
@@ -57,6 +75,7 @@ export function sanitizeSettings(
     reduceMotion: typeof p.reduceMotion === 'boolean' ? p.reduceMotion : base.reduceMotion,
     uiSize: asUiSize(p.uiSize, base.uiSize),
     tooltips: typeof p.tooltips === 'boolean' ? p.tooltips : base.tooltips,
+    tableTheme: asTableTheme(p.tableTheme, base.tableTheme),
   };
 }
 
@@ -75,11 +94,15 @@ function read(): GameSettings {
 
 let current: GameSettings = read();
 
-/** Reflect settings that CSS/HTML need (currently the desktop UI size). */
+/** Reflect settings that CSS/HTML need. */
 export function applySettings(s: GameSettings = current): void {
   try {
     if (typeof document === 'undefined') return;
     document.documentElement.dataset.uiSize = s.uiSize;
+    document.documentElement.dataset.reduceMotion = s.reduceMotion ? 'true' : 'false';
+    document.documentElement.dataset.tooltips = s.tooltips ? 'true' : 'false';
+    document.documentElement.dataset.muted = s.muted ? 'true' : 'false';
+    document.documentElement.dataset.tableTheme = s.tableTheme;
     // Phaser's ScaleManager listens to `window.resize`; the canvas size is
     // driven by CSS, so nudge it after the new `data-ui-size` has been laid
     // out. Guarded for non-browser embeds.
@@ -124,6 +147,13 @@ export function cycleUiSize(): UiSize {
   const at = UI_SIZES.indexOf(current.uiSize);
   const next = UI_SIZES[(at + 1) % UI_SIZES.length];
   return updateSettings({ uiSize: next }).uiSize;
+}
+
+/** Cycle the match table theme and persist it. */
+export function cycleTableTheme(): TableTheme {
+  const at = TABLE_THEMES.indexOf(current.tableTheme);
+  const next = TABLE_THEMES[(at + 1) % TABLE_THEMES.length];
+  return updateSettings({ tableTheme: next }).tableTheme;
 }
 
 /** Apply the persisted size at boot. */

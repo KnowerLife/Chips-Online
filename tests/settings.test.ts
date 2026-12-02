@@ -9,7 +9,7 @@ import {
   type GameSettings,
 } from '../src/game/systems/Settings';
 
-const base: GameSettings = { muted: false, reduceMotion: false, uiSize: 'normal', tooltips: true };
+const base: GameSettings = { muted: false, reduceMotion: false, uiSize: 'normal', tooltips: true, tableTheme: 'yard' };
 
 describe('Settings', () => {
   it('keeps the base values for an empty / missing record', () => {
@@ -24,12 +24,14 @@ describe('Settings', () => {
       reduceMotion: 'yes',
       uiSize: 'huge',
       tooltips: 0,
+      tableTheme: 'space',
     };
     expect(sanitizeSettings(parsed, base)).toEqual({
       muted: true,
       reduceMotion: base.reduceMotion,
       uiSize: base.uiSize,
       tooltips: base.tooltips,
+      tableTheme: base.tableTheme,
     });
   });
 

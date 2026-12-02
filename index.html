@@ -2,66 +2,379 @@
 <html lang="ru" data-ui-size="normal">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-    <meta name="theme-color" content="#06031a" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <meta name="theme-color" content="#0c0c0b" />
     <meta
       name="description"
-      content="CHIPS — дворовая игра в фишки (сотки, кэпсы): бей битой по стопке, выбивай фишки и играй онлайн до 10 человек."
+      content="CHIPS — дворовый портал фишек (сотки, кэпсы): играй, собирай коллекцию, выходи в онлайн и развивай профиль. Бей по стопке, забирай перевёрнутые фишки и собирай редкости."
     />
-    <title>CHIPS — игра в фишки (сотки)</title>
-    <!-- PWA: installable desktop / home-screen app, offline shell. -->
+    <title>CHIPS — дворовый портал фишек 90-х онлайн</title>
     <link rel="manifest" href="./manifest.webmanifest" />
     <link rel="icon" type="image/svg+xml" href="./icon.svg" />
     <link rel="apple-touch-icon" href="./icon.svg" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
-    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <!-- Telegram Mini App SDK. Optional: the game works as a normal web app too. -->
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Dela+Gothic+One&family=Manrope:wght@400;500;600;700;800&family=Oswald:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
     <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
   </head>
   <body>
-    <div class="shell">
-      <!-- Desktop chrome: shortcuts cheat-sheet. Hidden on narrow screens. -->
-      <aside class="pane pane-left" aria-label="Горячие клавиши">
-        <div class="pane-card">
-          <h2 class="pane-title">⌨ Управление</h2>
-          <ul class="keys">
-            <li><kbd>Space</kbd><span>зажать удар, отпустить — бросок</span></li>
-            <li><kbd>←</kbd><kbd>↑</kbd><kbd>↓</kbd><kbd>→</kbd><span>сдвинуть прицел</span></li>
-            <li><kbd>1</kbd><span>🎯 точный удар</span></li>
-            <li><kbd>2</kbd><span>🛡 отбой</span></li>
-            <li><kbd>3</kbd><span>⚡ двойной удар</span></li>
-            <li><kbd>Esc</kbd><span>назад / покинуть стол</span></li>
-            <li><kbd>F</kbd><span>полный экран</span></li>
-          </ul>
-          <p class="pane-note">Мышь тоже работает: ведите прицел и тяните кнопку удара.</p>
-        </div>
-      </aside>
+    <div id="boot-overlay" class="boot-screen" aria-live="polite" aria-busy="true">
+      <span class="boot-age" title="Возрастная категория 12+">12+</span>
+      <div class="boot-brand-mark" aria-hidden="true">◎</div>
+      <h1 class="boot-heading">CHIPS</h1>
+      <p class="boot-lead">Дворовой портал фишек: сотки и кэпсы онлайн. Загружаем игру…</p>
+      <div class="boot-bar" aria-hidden="true"><i></i></div>
+      <ul class="boot-tips" id="boot-tips" aria-hidden="true">
+        <li>Раскладываем стопку и готовим биту…</li>
+        <li>Совет двора: бей ближе к краю стопки — фишки разлетаются сильнее</li>
+        <li>Перевернул лицом вверх — фишка твоя</li>
+        <li>На ход 30 секунд — успей выбрать силу и точку удара</li>
+        <li>На кон идёт набор: в первых матчах новичка потери нет</li>
+      </ul>
+    </div>
+    <div class="portal" id="portal">
+      <header class="portal-header">
+        <a class="brand" href="#home" data-view="home" aria-label="CHIPS — на главную">
+          <span class="brand-mark" aria-hidden="true">◎</span>
+          <span class="brand-text">
+            <span class="brand-title">CHIPS</span>
+            <span class="brand-sub">дворовой портал</span>
+          </span>
+        </a>
 
-      <main id="game" aria-label="Игровое поле CHIPS"></main>
+        <div class="header-center" aria-hidden="true"></div>
 
-      <!-- Desktop chrome: app actions. -->
-      <aside class="pane pane-right" aria-label="Приложение">
-        <div class="pane-card">
-          <h2 class="pane-title">CHIPS</h2>
-          <p class="pane-text">Дворовые сотки: бей по стопке, выбивай фишки, собирай коллекцию и играй онлайн.</p>
+        <div class="portal-user">
+          <button class="header-pill header-pill-gift" type="button" data-action="open-gifts" title="Подарок каждый день" aria-label="Подарок каждый день">
+            <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"></rect><path d="M12 8v13"></path><path d="M3 12h18"></path><path d="M12 8c-1.5 0-3-1-3-2.5S10.5 3 12 5c1.5-2 3-.5 3 .5S13.5 8 12 8Z"></path></svg>
+            <span>Подарки</span>
+          </button>
+          <button class="header-pill header-pill-balance" type="button" data-view="market" title="Баланс" aria-label="Баланс">
+            <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"></circle><path d="M12 8v8"></path><path d="M9.5 10.5c0-1 1.1-1.8 2.5-1.8s2.5.8 2.5 1.8-1.1 1.8-2.5 1.8-2.5.8-2.5 1.8 1.1 1.8 2.5 1.8 2.5-.8 2.5-1.8"></path></svg>
+            <span>Монеты:</span>
+            <strong id="portal-balance">—</strong>
+          </button>
+          <div class="notif-wrap" id="notif-wrap">
+            <button class="header-pill header-pill-notif notif-btn" type="button" id="notif-toggle" title="Уведомления" aria-label="Уведомления" aria-haspopup="menu" aria-expanded="false" aria-controls="notif-menu">
+              <svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17h5l-1.4-1.4A2 2 0 0 1 18 14.2V11a6 6 0 1 0-12 0v3.2a2 2 0 0 1-.6 1.4L4 17h5"></path><path d="M9 17a3 3 0 0 0 6 0"></path></svg>
+              <span>Уведомления</span>
+              <span class="notif-badge" id="notif-badge" hidden>0</span>
+            </button>
+            <div class="me-menu panel notif-menu" id="notif-menu" role="menu" aria-labelledby="notif-toggle" hidden>
+              <div class="notif-menu-head">Уведомления</div>
+              <div id="notif-list" class="notif-list">
+                <div class="notif-empty muted">Нет новых уведомлений</div>
+              </div>
+            </div>
+          </div>
+          <div class="me-wrap" id="me-wrap">
+            <button class="header-pill header-pill-profile profile-btn" type="button" id="me-toggle" title="Профиль игрока" aria-label="Профиль игрока" aria-haspopup="menu" aria-expanded="false" aria-controls="me-menu">
+              <span class="header-avatar" id="portal-header-avatar" aria-hidden="true"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"></circle><path d="M4 20a8 8 0 0 1 16 0"></path></svg></span>
+              <span id="portal-header-name" class="header-profile-name">Профиль</span>
+            </button>
+            <div class="me-menu panel" id="me-menu" role="menu" aria-labelledby="me-toggle" hidden>
+              <a role="menuitem" href="#profile" data-view="profile" data-testid="menu-profile">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 21c0-4.4 3.6-7 8-7s8 2.6 8 7"></path></svg>
+                Мой профиль
+              </a>
+              <button role="menuitem" type="button" data-action="open-settings" data-testid="menu-settings">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"></path></svg>
+                Настройки
+              </button>
+              <button role="menuitem" type="button" data-action="open-rules" data-testid="menu-howto">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 11v5M12 8h.01"></path></svg>
+                Как играть
+              </button>
+              <button role="menuitem" type="button" class="me-logout" data-action="auth-logout" data-testid="menu-logout">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3"></path><path d="M10 17l-5-5 5-5M5 12h11"></path></svg>
+                Выйти
+              </button>
+            </div>
+          </div>
           <button
-            class="pane-btn"
+            class="icon-btn"
             type="button"
             data-fullscreen
             data-label-off="Полный экран"
             data-label-on="Выйти из полного экрана"
             aria-label="Полный экран"
             title="Полный экран"
-          >
-            <span data-fullscreen-text>Полный экран</span> <kbd>F</kbd>
-          </button>
-          <button class="pane-btn" type="button" id="btn-install" hidden>
-            <span>Установить приложение</span> <span aria-hidden="true">⤓</span>
-          </button>
-          <p class="pane-note">Игра работает офлайн после первого запуска.</p>
+          >⛶</button>
         </div>
-      </aside>
+      </header>
+
+      <div class="portal-body">
+        <aside class="portal-sidebar" aria-label="Навигация">
+          <nav class="sidebar-nav">
+            <button class="nav-link sidebar-nav-item is-active" type="button" data-view="home">
+              <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9v11h5v-6h4v6h5V9"></path></svg>
+              <span>Главная</span>
+            </button>
+            <button class="nav-link sidebar-nav-item" type="button" data-view="lobby">
+              <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m10 8 6 4-6 4V8Z" fill="currentColor" stroke="none"></path></svg>
+              <span>Играть</span>
+            </button>
+            <button class="nav-link sidebar-nav-item" type="button" data-view="collection">
+              <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"></rect><rect x="13" y="3" width="8" height="8" rx="2"></rect><rect x="3" y="13" width="8" height="8" rx="2"></rect><rect x="13" y="13" width="8" height="8" rx="2"></rect></svg>
+              <span>Альбом</span>
+            </button>
+            <button class="nav-link sidebar-nav-item" type="button" data-view="market">
+              <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l-1 12H7L6 7Z"></path><path d="M9 7a3 3 0 0 1 6 0"></path><path d="M9 11h6"></path></svg>
+              <span>Магазин</span>
+            </button>
+            <button class="nav-link sidebar-nav-item" type="button" data-view="online">
+              <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3"></circle><path d="M5 19a7 7 0 0 1 14 0"></path><path d="M17.5 5.5a4 4 0 0 1 0 5"></path><path d="M19.5 3.5a7 7 0 0 1 0 9"></path></svg>
+              <span>Онлайн</span>
+            </button>
+            <button class="nav-link sidebar-nav-item" type="button" data-view="friends">
+              <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"></circle><circle cx="16" cy="8" r="3"></circle><path d="M3 20a5 5 0 0 1 10 0"></path><path d="M11 20a5 5 0 0 1 10 0"></path></svg>
+              <span>Друзья</span>
+              <span class="nav-badge" id="friends-nav-badge" hidden>0</span>
+            </button>
+            <button class="nav-link sidebar-nav-item" type="button" data-view="leaderboard">
+              <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"></path><path d="M7 7H4a2 2 0 0 0 2 3"></path><path d="M17 7h3a2 2 0 0 1-2 3"></path></svg>
+              <span>Топ</span>
+            </button>
+            <button class="nav-link sidebar-nav-item" type="button" data-view="profile">
+              <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20a8 8 0 0 1 16 0"></path></svg>
+              <span>Профиль</span>
+            </button>
+          </nav>
+          <div class="sidebar-bottom">
+            <button class="sidebar-aux-btn" type="button" data-action="open-rules" title="Правила">
+              <svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="M12 8h.01"></path><path d="M11 12h1v4h1"></path></svg>
+              <span>Правила</span>
+            </button>
+            <button class="sidebar-aux-btn" type="button" data-action="open-settings" title="Настройки">
+              <svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1 1 0 0 0 .2 1.1l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1 1 0 0 0-1.1-.2 1 1 0 0 0-.6.9V20a2 2 0 1 1-4 0v-.1a1 1 0 0 0-.7-.9 1 1 0 0 0-1.1.2l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1 1 0 0 0 .2-1.1 1 1 0 0 0-.9-.6H4a2 2 0 1 1 0-4h.1a1 1 0 0 0 .9-.7 1 1 0 0 0-.2-1.1l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1 1 0 0 0 1.1.2h.1a1 1 0 0 0 .6-.9V4a2 2 0 1 1 4 0v.1a1 1 0 0 0 .6.9 1 1 0 0 0 1.1-.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1 1 0 0 0-.2 1.1v.1a1 1 0 0 0 .9.6H20a2 2 0 1 1 0 4h-.1a1 1 0 0 0-.9.6Z"></path></svg>
+              <span>Настройки</span>
+            </button>
+            <div class="sidebar-logout-row">
+              <button class="sidebar-aux-btn sidebar-aux-btn-danger sidebar-logout-btn" type="button" data-action="auth-logout" title="Выйти из профиля">
+                <svg class="ui-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"></path><path d="M16 17l5-5-5-5"></path><path d="M21 12H9"></path></svg>
+                <span>Выйти</span>
+              </button>
+              <button type="button" class="side-toggle" id="sidebar-toggle" aria-label="Свернуть меню" title="Свернуть меню" aria-expanded="true">
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 6-6 6 6 6"></path></svg>
+              </button>
+            </div>
+          </div>
+        </aside>
+
+        <main class="portal-main">
+        <!-- AUTH -->
+        <section class="view view-auth is-active" data-view-panel="auth" aria-label="Вход и регистрация">
+          <div class="auth-screen">
+            <div class="auth-card portal-card">
+              <div class="auth-brand">
+                <span class="brand-mark" aria-hidden="true">◎</span>
+                <div class="auth-brand-text">
+                  <div class="brand-title">CHIPS</div>
+                  <div class="auth-brand-sub">дворовой портал фишек</div>
+                </div>
+              </div>
+              <h1 class="auth-title">Вход во двор</h1>
+              <p class="auth-lead">Зарегистрируй профиль или войди, чтобы играть, собирать коллекцию и соревноваться.</p>
+
+              <div class="auth-tabs" role="tablist" aria-label="Авторизация">
+                <button class="auth-tab is-active" type="button" role="tab" aria-selected="true" data-action="auth-switch" data-tab="login" id="auth-tab-login">Вход</button>
+                <button class="auth-tab" type="button" role="tab" aria-selected="false" data-action="auth-switch" data-tab="register" id="auth-tab-register">Регистрация</button>
+              </div>
+
+              <div class="auth-panel is-active" id="auth-panel-login" role="tabpanel" aria-labelledby="auth-tab-login">
+                <label class="auth-field">
+                  <span class="auth-label">Никнейм</span>
+                  <input id="auth-login-name" class="auth-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Твой ник в игре">
+                </label>
+                <button class="cta cta-primary cta-xl auth-submit" type="button" data-action="auth-login-submit">Войти во двор</button>
+                <p class="auth-hint">Если ты уже играл на этом устройстве, просто войди и продолжай.</p>
+              </div>
+
+              <div class="auth-panel" id="auth-panel-register" role="tabpanel" aria-labelledby="auth-tab-register" hidden>
+                <label class="auth-field">
+                  <span class="auth-label">Никнейм</span>
+                  <input id="auth-register-name" class="auth-input" type="text" maxlength="24" autocomplete="nickname" placeholder="Придумай ник">
+                </label>
+                <button class="cta cta-primary cta-xl auth-submit" type="button" data-action="auth-register-submit">Создать профиль</button>
+                <p class="auth-hint">Новый профиль сохранится на этом устройстве. Ник можно изменить позже.</p>
+              </div>
+            </div>
+            <div class="auth-side portal-card has-window-bg" style="--window-bg-image: url('/assets/portal/auth-yard-gate-alt.webp')">
+              <h2 class="card-title">Что тебя ждёт</h2>
+              <ul class="auth-features">
+                <li><strong>Матчи во дворе:</strong> против ИИ, вдвоём и онлайн.</li>
+                <li><strong>Коллекция:</strong> серии, редкости и прогресс альбома.</li>
+                <li><strong>Маркет и кузница:</strong> биты, улучшения и награды.</li>
+                <li><strong>Рейтинг:</strong> статистика и таблицы лидеров.</li>
+              </ul>
+              <div class="auth-note">12+ · На ход 30 секунд · Стопка 6–14 фишек</div>
+            </div>
+          </div>
+        </section>
+
+        <!-- HOME -->
+        <section class="view view-home" data-view-panel="home" aria-label="Главная">
+          <div class="home-screen home-screen-sotki">
+            <section class="home-yard-hero portal-card has-window-bg" style="--window-bg-image: url('/assets/portal/hero-dvor-alt.webp'); --window-bg-opacity: 0.34; --window-bg-overlay: linear-gradient(180deg, rgba(12,12,11,.46), rgba(12,12,11,.74));">
+              <div class="home-yard-center">
+                <p class="eyebrow">Дворовой портал CHIPS</p>
+                <h1 class="home-yard-title">Главная</h1>
+                <p class="home-yard-lead">Собирай стопку, бей по фишкам и забирай перевёрнутые. Играй с ИИ, вдвоём на устройстве или онлайн — в стиле двора 90-х.</p>
+                <div class="home-yard-actions">
+                  <button class="cta cta-primary cta-hero-play" type="button" data-view="lobby">
+                    <svg class="ui-icon" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m10 8 6 4-6 4V8Z" fill="currentColor" stroke="none"></path></svg>
+                    <span>Играть</span>
+                  </button>
+                </div>
+                <div class="home-yard-subactions">
+                  <button class="cta cta-secondary" type="button" data-view="online"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="3"></circle><path d="M5 19a7 7 0 0 1 14 0"></path></svg><span>Онлайн</span></button>
+                  <button class="cta cta-ghost" type="button" data-view="collection"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"></rect><rect x="13" y="3" width="8" height="8" rx="2"></rect><rect x="3" y="13" width="8" height="8" rx="2"></rect><rect x="13" y="13" width="8" height="8" rx="2"></rect></svg><span>Альбом</span></button>
+                  <button class="cta cta-ghost" type="button" data-action="open-gifts"><svg class="ui-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="8" width="18" height="13" rx="2"></rect><path d="M12 8v13"></path><path d="M3 12h18"></path><path d="M12 8c-1.5 0-3-1-3-2.5S10.5 3 12 5c1.5-2 3-.5 3 .5S13.5 8 12 8Z"></path></svg><span>Подарки</span></button>
+                </div>
+                <div class="home-hero-meta">
+                  <span class="hero-sticker">12+</span>
+                  <span class="hero-sticker">30 сек на ход</span>
+                  <span class="hero-sticker">Стопка 6–14</span>
+                </div>
+              </div>
+            </section>
+
+            <section class="home-profile-strip portal-card">
+              <img class="home-profile-strip-bg" src="/assets/ui/home-profile-strip-bg-alt.webp" alt="" aria-hidden="true" loading="lazy" decoding="async" onerror="this.onerror=null;this.src='/assets/ui/home-profile-strip-bg.webp'">
+              <div class="home-profile-main">
+                <div class="home-avatar" aria-hidden="true">◎</div>
+                <div>
+                  <div class="home-profile-name" id="portal-name">Игрок</div>
+                  <div class="home-profile-sub">Профиль · баланс · коллекция · победы</div>
+                </div>
+              </div>
+              <div class="home-profile-stats">
+                <div class="home-mini-stat"><span>Баланс</span><strong id="portal-balance-hero">—</strong></div>
+                <div class="home-mini-stat"><span>Коллекция</span><strong id="portal-collection">—</strong></div>
+                <div class="home-mini-stat"><span>Победы</span><strong id="portal-wins">—</strong></div>
+              </div>
+              <div class="home-profile-actions">
+                <button class="cta cta-secondary" type="button" data-view="profile">Профиль</button>
+              </div>
+            </section>
+
+            <section class="home-quick-grid">
+              <button class="home-quick-tile portal-card has-window-bg" type="button" data-view="lobby" style="--window-bg-image: url('/assets/portal/home-tile-play-alt.webp')">
+                <span class="home-quick-kicker">Режимы</span>
+                <strong>Играть</strong>
+                <span>ИИ, вдвоём, Бита-тренировка</span>
+              </button>
+              <button class="home-quick-tile portal-card has-window-bg" type="button" data-view="collection" style="--window-bg-image: url('/assets/portal/home-tile-collection-alt.webp')">
+                <span class="home-quick-kicker">Альбом</span>
+                <strong>Коллекция</strong>
+                <span>Серии, редкости и прогресс</span>
+              </button>
+              <button class="home-quick-tile portal-card has-window-bg" type="button" data-view="market" style="--window-bg-image: url('/assets/portal/home-tile-market-alt.webp')">
+                <span class="home-quick-kicker">Инвентарь</span>
+                <strong>Магазин</strong>
+                <span>Биты, кузница, мастерская</span>
+              </button>
+              <button class="home-quick-tile portal-card has-window-bg" type="button" data-view="leaderboard" style="--window-bg-image: url('/assets/portal/home-tile-leaderboard-alt.webp')">
+                <span class="home-quick-kicker">Соревнование</span>
+                <strong>Топ</strong>
+                <span>Статистика и лидеры</span>
+              </button>
+            </section>
+          </div>
+        </section>
+
+        <!-- LOBBY (DOM) -->
+        <section class="view" data-view-panel="lobby" aria-label="Лобби">
+          <div id="page-lobby" class="dom-page"></div>
+        </section>
+
+        <!-- COLLECTION (DOM) -->
+        <section class="view" data-view-panel="collection" aria-label="Коллекция">
+          <div id="page-collection" class="dom-page"></div>
+        </section>
+
+        <!-- MARKET (DOM) -->
+        <section class="view" data-view-panel="market" aria-label="Маркет">
+          <div id="page-market" class="dom-page"></div>
+        </section>
+
+        <!-- LEADERBOARD (DOM) -->
+        <section class="view" data-view-panel="leaderboard" aria-label="Рейтинг">
+          <div id="page-leaderboard" class="dom-page"></div>
+        </section>
+
+        <!-- FRIENDS (DOM) -->
+        <section class="view" data-view-panel="friends" aria-label="Друзья">
+          <div id="page-friends" class="dom-page"></div>
+        </section>
+
+        <!-- ONLINE (DOM) -->
+        <section class="view" data-view-panel="online" aria-label="Онлайн">
+          <div id="page-online" class="dom-page"></div>
+        </section>
+
+        <!-- ROOM (DOM) -->
+        <section class="view" data-view-panel="room" aria-label="Комната">
+          <div id="page-room" class="dom-page"></div>
+        </section>
+
+        <!-- MATCH (DOM) -->
+        <section class="view view-match" data-view-panel="match" aria-label="Матч">
+          <div id="page-match" class="dom-page"></div>
+        </section>
+
+        <!-- PROFILE (DOM) -->
+        <section class="view" data-view-panel="profile" aria-label="Профиль игрока">
+          <div id="page-profile" class="dom-page"></div>
+        </section>
+
+        <!-- Hidden Phaser host (engine/bootstrap; game UI is now DOM-driven) -->
+        <div id="phaser-host" aria-hidden="true" style="position:absolute;left:-99999px;top:-99999px;width:1px;height:1px;overflow:hidden;pointer-events:none;">
+          <div id="game" aria-label="Игровое поле CHIPS"></div>
+        </div>
+      </main>
+      </div>
+
+      <nav class="bottom-nav" aria-label="Основное меню">
+        <button class="nav-link bottom-nav-item is-active" type="button" data-view="home" aria-label="Главная">
+          <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"></path><path d="M5 9v11h5v-6h4v6h5V9"></path></svg>
+          <span>Двор</span>
+        </button>
+        <button class="nav-link bottom-nav-item" type="button" data-view="lobby" aria-label="Играть">
+          <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><path d="m10 8 6 4-6 4V8Z" fill="currentColor" stroke="none"></path></svg>
+          <span>Играть</span>
+        </button>
+        <button class="nav-link bottom-nav-item" type="button" data-view="collection" aria-label="Коллекция">
+          <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="8" height="8" rx="2"></rect><rect x="13" y="3" width="8" height="8" rx="2"></rect><rect x="3" y="13" width="8" height="8" rx="2"></rect><rect x="13" y="13" width="8" height="8" rx="2"></rect></svg>
+          <span>Альбом</span>
+        </button>
+        <button class="nav-link bottom-nav-item" type="button" data-view="market" aria-label="Магазин">
+          <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 7h12l-1 12H7L6 7Z"></path><path d="M9 7a3 3 0 0 1 6 0"></path><path d="M9 11h6"></path></svg>
+          <span>Магазин</span>
+        </button>
+        <button class="nav-link bottom-nav-item" type="button" data-view="friends" aria-label="Друзья">
+          <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="8" cy="8" r="3"></circle><circle cx="16" cy="8" r="3"></circle><path d="M3 20a5 5 0 0 1 10 0"></path><path d="M11 20a5 5 0 0 1 10 0"></path></svg>
+          <span>Друзья</span>
+          <span class="nav-badge" id="friends-nav-badge-bottom" hidden>0</span>
+        </button>
+        <button class="nav-link bottom-nav-item" type="button" data-view="leaderboard" aria-label="Топ">
+          <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 21h8"></path><path d="M12 17v4"></path><path d="M7 4h10v4a5 5 0 0 1-10 0V4Z"></path><path d="M7 7H4a2 2 0 0 0 2 3"></path><path d="M17 7h3a2 2 0 0 1-2 3"></path></svg>
+          <span>Топ</span>
+        </button>
+        <button class="nav-link bottom-nav-item" type="button" data-view="profile" aria-label="Профиль">
+          <svg class="ui-icon" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"></circle><path d="M4 20a8 8 0 0 1 16 0"></path></svg>
+          <span>Профиль</span>
+        </button>
+      </nav>
     </div>
+
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

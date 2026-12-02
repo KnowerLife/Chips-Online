@@ -1,13 +1,13 @@
 /**
  * Authoritative online (2–10 player) match engine — plain ESM, no deps.
  *
- * The browser's 1v1 engine lives in `src/game/systems/MatchEngine.ts`. This is
- * the same smash model (identical constants + RNG) generalised to a ring of N
- * players who ante a stake and smash the stack in turn, each keeping whatever
- * flips. The server is the single source of truth: clients only animate the
- * reports it broadcasts, so the outcome cannot be forged client-side.
+ * Asset-aligned mechanics (SOTKI): players take turns smashing/throwing the
+ * stack, flipped chips are collected as points, survivors (and chips that flew
+ * off the table on overpowered hits) return to the stack and gain "luck".
+ * No special moves / no miss-carryover / no brace weakening.
  *
- * Rollback/compat: values mirror `server/gamedata.mjs`.
+ * The server is the single source of truth: clients only animate the reports it
+ * broadcasts, so the outcome cannot be forged client-side.
  */
 
 import {
@@ -20,8 +20,8 @@ import {
   CHIP_RARITY,
   COMMON_BONUS_POOL,
   effectiveBita,
-  MISS,
-  MOVES,
+  LUCK,
+  POWER_CONTROL,
   RARE_BONUS_POOL,
   RARITY_DROP_WEIGHT,
   SEEDS,
@@ -86,52 +86,56 @@ function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
 }
 
-/** The focus band: 1 exactly at the aimed depth, tapering to 0 outside it. */
+function lerp(a, b, t) {
+  return a + (b - a) * clamp(t, 0, 1);
+}
+
 function focusBand(depth, span, focus) {
-  const f = Math.max(0, Math.min(1, focus));
+  const f = clamp(focus, 0, 1);
   if (span <= 1) return 1;
   const d = depth / (span - 1);
   const t = 1 - Math.abs(d - f) / AIM.SPREAD;
   return t > 0 ? t * t : 0;
 }
 
-/**
- * Extra flip chance from aiming at a spot in the column — mirrors
- * `aimBonus()` in `src/game/systems/MatchEngine.ts`.
- *
- * The band is also reused at a smaller scale for «переход» (a miss hands the
- * next player a bonus *at their aim*), which is why `scale` exists.
- *
- * @param {number} depth
- * @param {number} span
- * @param {number} focus aimed depth in 0…1 (0 = top)
- * @param {number} [scale]
- */
 export function aimBonus(depth, span, focus, scale = AIM.BONUS) {
   return scale * focusBand(depth, span, focus);
 }
 
+function power01Of(powerMultiplier) {
+  const pm = clamp(powerMultiplier, SMASH.POWER_MULT_MIN, SMASH.POWER_MULT_MAX);
+  const span = SMASH.POWER_MULT_MAX - SMASH.POWER_MULT_MIN;
+  return span > 0 ? (pm - SMASH.POWER_MULT_MIN) / span : 0.5;
+}
+
+function chipLuck(chip) {
+  return clamp(Number(chip && chip.luck) || 0, 0, LUCK.CAP);
+}
+
+function withLuck(chip, luck) {
+  const l = clamp(luck, 0, LUCK.CAP);
+  return l > 0 ? { defId: chip.defId, faceUp: !!chip.faceUp, luck: l } : { defId: chip.defId, faceUp: !!chip.faceUp };
+}
+
 /**
+ * Flip probability for a single chip at a given depth (0 = top of stack).
  * @param {number} power
  * @param {number} weight
  * @param {number} depth
  * @param {number} [powerMultiplier]
- * @param {{focus:number, span:number, bonus?:number}} [aim]
+ * @param {{focus?:number, span:number, luck?:number}|undefined} [aim]
  */
 export function flipChance(power, weight, depth, powerMultiplier = 1.0, aim) {
   const totalPower = Math.max(0, power * powerMultiplier);
   const decay = SMASH.STACK_DECAY * (1.0 + SMASH.DECAY_POWER_SCALE * (1.0 - powerMultiplier));
   const shock = Math.max(SMASH.SHOCK_FLOOR, 1 - depth * decay);
-  // `bonus` is the leftover «переход» bonus: it rides on top of the normal aim
-  // band, so it only helps where the player actually aims.
-  const focused = aim
-    ? aimBonus(depth, aim.span, aim.focus) +
-      aimBonus(depth, aim.span, aim.focus, aim.bonus ?? 0)
-    : 0;
+  const hasFocus = aim && typeof aim.focus === 'number';
+  const focused = hasFocus ? aimBonus(depth, aim.span, aim.focus) : 0;
+  const luck = clamp(aim?.luck ?? 0, 0, LUCK.CAP) * LUCK.FLIP_SCALE;
   const raw =
     ((SMASH.BASE_FLIP + totalPower * SMASH.POWER_TO_FLIP - weight * SMASH.WEIGHT_PENALTY) * shock +
-      focused) *
-    (0.9 + 0.2 * powerMultiplier);
+      focused + luck) *
+    (0.85 + 0.25 * powerMultiplier);
   return clamp(raw, SMASH.MIN_FLIP, SMASH.MAX_FLIP);
 }
 
@@ -141,7 +145,7 @@ export function buildPot(stake, playerCount, rng) {
   const pot = [];
   for (let i = 0; i < total; i++) {
     const seed = rng.weighted(SEEDS, ([, rarity]) => RARITY_DROP_WEIGHT[rarity]);
-    pot.push({ defId: seed[0], faceUp: false });
+    pot.push({ defId: seed[0], faceUp: false, luck: 0 });
   }
   return rng.shuffle(pot);
 }
@@ -157,19 +161,13 @@ export function rollBonus(rareChance, rng) {
   return null;
 }
 
-/**
- * @typedef {Object} OnlinePlayerSeed
- * @property {string} id
- * @property {string} name
- * @property {string} [photo]
- * @property {boolean} [isBot]
- * @property {string|null} bitaId
- * @property {number} [bitaLevel] 1…5 forge level (default 1)
- */
+export function isTossActive(state) {
+  return !!(state.toss && state.toss.winner == null);
+}
 
 /**
  * Create a fresh N-player match.
- * @param {{stake:number, players:OnlinePlayerSeed[], firstPlayerIndex?:number, seed?:number}} cfg
+ * @param {{stake:number, players:OnlinePlayerSeed[], firstPlayerIndex?:number, seed?:number, withToss?:boolean}} cfg
  */
 export function createMatch(cfg) {
   const players = cfg.players.map((p) => ({
@@ -182,14 +180,16 @@ export function createMatch(cfg) {
     collected: [],
     anted: cfg.stake,
     connected: true,
-    focusBonus: 0,
-    brace: 0,
   }));
   const rng = cfg.rng ?? new Rng(cfg.seed ?? ((Date.now() ^ 0x5f3759df) >>> 0));
+  const withToss = cfg.withToss ?? (players.length === 2 && typeof cfg.firstPlayerIndex !== 'number');
   const first =
     typeof cfg.firstPlayerIndex === 'number'
       ? cfg.firstPlayerIndex % players.length
       : rng.int(0, players.length - 1);
+  const toss = withToss && players.length === 2
+    ? { winner: null, results: [null, null] }
+    : null;
 
   return {
     rng,
@@ -197,10 +197,11 @@ export function createMatch(cfg) {
     seed: cfg.seed ?? null,
     players,
     stack: buildPot(cfg.stake, players.length, rng),
-    current: first,
+    current: toss ? 0 : first,
     stake: cfg.stake,
     turn: 1,
     log: [],
+    ...(toss ? { toss } : {}),
   };
 }
 
@@ -214,192 +215,143 @@ export function powerOf(state, index) {
 
 /** Expected flips for the UI preview (deterministic, no RNG consumption). */
 export function expectedFlips(stack, power, powerMultiplier = 1.0, focus) {
-  const aim = focus === undefined || focus === null ? undefined : { focus, span: stack.length };
-  return stack.reduce(
-    (sum, chip, depth) =>
-      sum + flipChance(power, CHIP_BY_ID[chip.defId].weight, depth, powerMultiplier, aim),
-    0,
-  );
+  const span = stack.length;
+  const pm = clamp(powerMultiplier, SMASH.POWER_MULT_MIN, SMASH.POWER_MULT_MAX);
+  const p01 = power01Of(pm);
+  const over = clamp((p01 - POWER_CONTROL.OVERPOWER_START) / Math.max(1e-6, 1 - POWER_CONTROL.OVERPOWER_START), 0, 1);
+  const flyOffChance = over * POWER_CONTROL.FLY_OFF_MAX;
+  return stack.reduce((sum, chip, depth) => {
+    const w = CHIP_BY_ID[chip.defId] ? CHIP_BY_ID[chip.defId].weight : 1.0;
+    const p = flipChance(power, w, depth, pm, { focus, span, luck: chipLuck(chip) });
+    return sum + p * (1 - flyOffChance);
+  }, 0);
 }
 
-/* ───────────────────────── special moves ───────────────────────── */
+/* ───────────────────────── legacy move stubs ───────────────────────── */
 
-/** Chips a move costs (paid back into the pot). `normal` is free. */
-export function moveCost(move) {
-  if (move === 'precise') return MOVES.PRECISE.COST;
-  if (move === 'brace') return MOVES.BRACE.COST;
-  if (move === 'double') return MOVES.DOUBLE.COST;
+export function moveCost(_move) {
   return 0;
 }
 
-/** Can this player pay for the move right now? */
-export function canUseMove(state, index, move) {
-  return move === 'normal' || state.players[index].collected.length >= moveCost(move);
+export function canUseMove(_state, _index, _move) {
+  return true;
+}
+
+function playToss(state) {
+  const toss = state.toss;
+  const rng = state.rng;
+  const index = state.current;
+  const face = rng.chance(0.5) ? 'up' : 'down';
+  toss.results[index] = face;
+
+  const report = {
+    kind: 'toss',
+    playerIndex: index,
+    flipped: [],
+    flippedIndices: [],
+    bonus: null,
+    remaining: state.stack.length,
+    outcome: 'none',
+    toss: face,
+  };
+  state.log.push(report);
+
+  const a = toss.results[0];
+  const b = toss.results[1];
+  if (a != null && b != null) {
+    if (a !== b) {
+      const winner = a === 'up' ? 0 : 1;
+      toss.winner = winner;
+      state.current = winner;
+    } else {
+      toss.results = [null, null];
+      state.current = 0;
+    }
+  } else {
+    state.current = (index + 1) % state.players.length;
+  }
+
+  return { reports: [report], move: 'normal', cost: 0, missed: true };
 }
 
 /**
- * One pass over the stack: rolls every chip, forces flips for «точный удар»
- * and clears the flipped chips out of the pot. Turn-level bookkeeping (shuffle,
- * payment, turn advance) lives in `playTurn` so a multi-pass move stays atomic.
- *
- * @param {{powerMultiplier:number, focus?:number, focusBonus:number, minFlips:number, weakened:boolean, move:string}} o
+ * Play a full turn (asset-aligned, server-authoritative).
  */
-function smashOnce(state, o) {
-  const rng = state.rng;
+export function playTurn(state, opts = {}) {
+  if (state.status !== 'active') throw new Error('playTurn() on a finished match');
+
+  if (isTossActive(state)) {
+    return playToss(state);
+  }
+
   const index = state.current;
   const { power, rareChance } = powerOf(state, index);
   const span = state.stack.length;
-  const aim =
-    o.focus === undefined || o.focus === null
-      ? undefined
-      : { focus: o.focus, span, bonus: o.focusBonus };
+
+  const pm = clamp(opts.powerMultiplier ?? SMASH.POWER_MULT_DEFAULT, SMASH.POWER_MULT_MIN, SMASH.POWER_MULT_MAX);
+  const p01 = power01Of(pm);
+  const over = clamp((p01 - POWER_CONTROL.OVERPOWER_START) / Math.max(1e-6, 1 - POWER_CONTROL.OVERPOWER_START), 0, 1);
+  const flyOffChance = over * POWER_CONTROL.FLY_OFF_MAX;
+  const luckGain = lerp(LUCK.GAIN_MIN, LUCK.GAIN_MAX, p01);
+  const rng = state.rng;
 
   const flipped = [];
   const flippedIndices = [];
   const survivors = [];
+  let flewOff = 0;
 
   state.stack.forEach((chip, depth) => {
     const weight = CHIP_BY_ID[chip.defId] ? CHIP_BY_ID[chip.defId].weight : 1.0;
-    if (rng.chance(flipChance(power, weight, depth, o.powerMultiplier, aim))) {
-      flipped.push({ defId: chip.defId, faceUp: true });
-      flippedIndices.push(depth);
+    const pFlip = flipChance(power, weight, depth, pm, {
+      focus: opts.focus,
+      span,
+      luck: chipLuck(chip),
+    });
+    if (rng.chance(pFlip)) {
+      if (flyOffChance > 0 && rng.chance(flyOffChance)) {
+        flewOff += 1;
+        survivors.push(withLuck({ defId: chip.defId, faceUp: false }, chipLuck(chip) + luckGain));
+      } else {
+        flipped.push({ defId: chip.defId, faceUp: true });
+        flippedIndices.push(depth);
+      }
     } else {
-      survivors.push({ chip, depth });
+      survivors.push(withLuck({ defId: chip.defId, faceUp: false }, chipLuck(chip) + luckGain));
     }
   });
 
-  // «Точный удар»: if the roll came up short, force the chips sitting closest
-  // to the aim. Deterministic, so the server and every client agree.
-  let precise = false;
-  if (o.minFlips > 0 && flipped.length < o.minFlips && survivors.length > 0) {
-    const need = Math.min(o.minFlips - flipped.length, survivors.length);
-    const focus = clamp(o.focus === undefined || o.focus === null ? 0.5 : o.focus, 0, 1);
-    const forced = survivors
-      .map((s, i) => ({ i, d: Math.abs(s.depth / Math.max(1, span - 1) - focus) }))
-      .sort((a, b) => a.d - b.d || a.i - b.i)
-      .slice(0, need)
-      .map((x) => x.i);
-    const forcedSet = new Set(forced);
-    const kept = [];
-    survivors.forEach((s, i) => {
-      if (forcedSet.has(i)) {
-        flipped.push({ defId: s.chip.defId, faceUp: true });
-        flippedIndices.push(s.depth);
-        precise = true;
-      } else {
-        kept.push(s);
-      }
-    });
-    survivors.length = 0;
-    survivors.push(...kept);
-  }
-
   state.players[index].collected.push(...flipped);
-
   const bonus = rollBonus(rareChance, rng);
 
-  // Survivors keep their order here; `playTurn` shuffles once, at the end.
-  state.stack = survivors.map((s) => s.chip);
+  state.stack = rng.shuffle(survivors);
 
   const report = {
+    kind: 'smash',
     playerIndex: index,
     flipped,
     flippedIndices,
     bonus,
     remaining: state.stack.length,
     outcome: flipped.length > 0 ? 'flipped' : 'none',
-    move: o.move,
-    weakened: o.weakened || undefined,
-    precise: precise || undefined,
+    flewOff: flewOff || undefined,
   };
   state.log.push(report);
-  return report;
-}
-
-/**
- * Play a full turn: spend the special move, apply «переход»/«отбой» and hand
- * the turn to the next player in the ring.
- *
- * @param {{powerMultiplier?:number, focus?:number, move?:string}} [opts]
- * @returns {{reports:object[], move:string, cost:number, missed:boolean}}
- */
-export function playTurn(state, opts = {}) {
-  if (state.status !== 'active') throw new Error('playTurn() on a finished match');
-
-  const index = state.current;
-  const me = state.players[index];
-
-  let move = opts.move ?? 'normal';
-  if (!canUseMove(state, index, move)) move = 'normal';
-
-  // «Отбой» aimed at us last turn bites now, then wears off.
-  const braced = clamp(me.brace || 0, 0, 0.6);
-  me.brace = 0;
-  const basePm = opts.powerMultiplier ?? SMASH.POWER_MULT_DEFAULT;
-  const pm = clamp(basePm * (1 - braced), SMASH.POWER_MULT_MIN, SMASH.POWER_MULT_MAX);
-
-  // A leftover «переход» bonus is spent on this turn's very first pass.
-  const focusBonus = clamp(me.focusBonus || 0, 0, MISS.MAX_BONUS);
-  me.focusBonus = 0;
-
-  const hits = move === 'double' ? MOVES.DOUBLE.HITS : 1;
-  const reports = [];
-  for (let hit = 0; hit < hits; hit++) {
-    reports.push(
-      smashOnce(state, {
-        powerMultiplier: pm,
-        focus: opts.focus,
-        focusBonus: hit === 0 ? focusBonus : 0,
-        minFlips: move === 'precise' ? MOVES.PRECISE.MIN_FLIPS : 0,
-        weakened: braced > 0,
-        move,
-      }),
-    );
-    if (state.stack.length === 0) break;
-  }
 
   const emptied = state.stack.length === 0 || state.turn >= MAX_TURNS;
-
-  // One shuffle per turn. Keeping it *after* every pass lets a renderer replay
-  // the reports one by one without re-syncing its column in between.
-  state.rng.shuffle(state.stack);
-
-  // Pay for the move: the chips go back to the bottom of the pot, face-down.
-  // On the finishing blow the move is free — there is no pot left to pay into.
-  let cost = 0;
-  if (move !== 'normal' && !emptied) {
-    cost = Math.min(moveCost(move), me.collected.length);
-    const paid = me.collected.splice(me.collected.length - cost, cost);
-    for (const c of paid) state.stack.push({ defId: c.defId, faceUp: false });
-  }
-
-  const nextIndex = (index + 1) % state.players.length;
-  const nextPlayer = state.players[nextIndex];
-  const missed = reports.every((r) => r.flipped.length === 0);
+  const missed = flipped.length === 0;
 
   if (emptied) {
     state.status = 'finished';
   } else {
-    // «Переход» — a whiffed turn hands the next player an aim bonus.
-    if (missed) {
-      nextPlayer.focusBonus = Math.min(MISS.MAX_BONUS, (nextPlayer.focusBonus || 0) + MISS.BONUS);
-    }
-    // «Отбой» — the next player smashes weaker.
-    if (move === 'brace') {
-      nextPlayer.brace = Math.min(0.5, (nextPlayer.brace || 0) + MOVES.BRACE.WEAKEN);
-    }
-    state.current = nextIndex;
+    state.current = (index + 1) % state.players.length;
     state.turn += 1;
   }
 
-  return { reports, move, cost, missed };
+  return { reports: [report], move: 'normal', cost: 0, missed };
 }
 
 /**
- * Perform the current player's smash (single pass). Mutates `state`, returns a
- * report the clients replay. Throws if the match is not active.
- *
- * @param {{powerMultiplier?:number, focus?:number, move?:string}} [opts]
+ * Back-compat single-pass smash.
  */
 export function smash(state, opts = {}) {
   return playTurn(state, opts).reports[0];
@@ -407,16 +359,6 @@ export function smash(state, opts = {}) {
 
 /* ───────────────────────── bot brain ───────────────────────── */
 
-/**
- * Pick the aim a bot should use: each candidate depth is scored with
- * `expectedFlips` (which already includes the aim band). A weak bot picks a
- * random spot, a strong one finds a real sweet spot.
- *
- * @param {object} state
- * @param {number} index
- * @param {number} [skill]
- * @param {number} [powerMultiplier]
- */
 export function pickAiFocus(state, index, skill = AI.SKILL, powerMultiplier = SMASH.POWER_MULT_DEFAULT) {
   const rng = state.rng;
   const jitter = () => (rng.next() - 0.5) * AI.AIM_JITTER;
@@ -437,39 +379,35 @@ export function pickAiFocus(state, index, skill = AI.SKILL, powerMultiplier = SM
   return clamp(bestFocus + jitter(), 0, 1);
 }
 
-/** Power the bot releases the charge at: better bot → closer to the top. */
 export function pickAiPower(rng, skill = AI.SKILL) {
   const s = clamp(skill, 0, 1);
-  const t = Math.pow(rng.next(), 1 - 0.6 * s);
-  return SMASH.POWER_MULT_MIN + t * (SMASH.POWER_MULT_MAX - SMASH.POWER_MULT_MIN);
+  const min01 = 0.35 + 0.15 * (1 - s);
+  const max01 = 0.78 + 0.10 * s;
+  const t = Math.pow(rng.next(), 0.9 - 0.35 * s);
+  const p01 = lerp(min01, max01, t);
+  return SMASH.POWER_MULT_MIN + p01 * (SMASH.POWER_MULT_MAX - SMASH.POWER_MULT_MIN);
 }
 
-/** Which special move (if any) the bot decides to spend this turn. */
-export function pickAiMove(state, index, rng, chance = AI.MOVE_CHANCE) {
-  if (!rng.chance(clamp(chance, 0, 1))) return 'normal';
-  const affordable = ['double', 'precise', 'brace'].filter((m) => canUseMove(state, index, m));
-  if (affordable.length === 0) return 'normal';
-  // Big pot → more hits; thin pot → force the aim; hedge with «отбой» otherwise.
-  if (state.stack.length > 12 && affordable.includes('double')) return 'double';
-  if (state.stack.length <= 12 && affordable.includes('precise')) return 'precise';
-  return rng.pick(affordable);
+/** Legacy move picker (unused). */
+export function pickAiMove(_state, _index, _rng, _chance = 0) {
+  return 'normal';
 }
 
-/** Indices ranked by chips collected (desc); ties share the same position. */
+/** Indices ranked by chips collected (desc). */
 export function ranking(state) {
   return state.players
     .map((p, i) => ({ i, won: p.collected.length }))
     .sort((a, b) => b.won - a.won || a.i - b.i);
 }
 
-/** Winner indices (everyone tied on the top collected count wins nothing extra elsewhere). */
+/** Winner indices (everyone tied on the top collected count). */
 export function winners(state) {
   if (state.players.length === 0) return [];
   const best = Math.max(...state.players.map((p) => p.collected.length));
   return state.players.map((p, i) => (p.collected.length === best ? i : -1)).filter((i) => i >= 0);
 }
 
-/** How many distinct/duplicate chips each player ends with (for the results UI). */
+/** How many chips each player ends with (for the results UI). */
 export function collectSummary(state) {
   return state.players.map((p) => {
     const byRarity = { common: 0, rare: 0, epic: 0, legendary: 0 };
