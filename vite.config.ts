@@ -5,6 +5,35 @@ import { defineConfig } from 'vitest/config';
 // `base: './'` keeps the bundle portable (GitHub Pages, itch.io, file:// preview).
 export default defineConfig({
   base: './',
+  plugins: [
+    {
+      name: 'fix-window-bg-image-urls',
+      transformIndexHtml: {
+        order: 'post',
+        handler(html: string) {
+          return html.replace(
+            /(--window-bg-image:\s*url\(['"]?)(?:\.\/)?assets\//g,
+            '$1/assets/',
+          );
+        },
+      },
+      async writeBundle(options) {
+        // @ts-expect-error node builtins available in vite config runtime
+        const fs = await import('node:fs');
+        // @ts-expect-error node builtins available in vite config runtime
+        const path = await import('node:path');
+        const outDir = options.dir || 'dist';
+        const indexPath = path.resolve(outDir, 'index.html');
+        if (!fs.existsSync(indexPath)) return;
+        const html = fs.readFileSync(indexPath, 'utf8');
+        const fixed = html.replace(
+          /(--window-bg-image:\s*url\(['"]?)(?:\.\/)?assets\//g,
+          '$1/assets/',
+        );
+        if (fixed !== html) fs.writeFileSync(indexPath, fixed);
+      },
+    },
+  ],
   server: {
     host: true,
     port: 5173,

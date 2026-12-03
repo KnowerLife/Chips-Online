@@ -71,6 +71,18 @@ registerServiceWorker();
 // Portal shell navigation (home/play/sections) around the embedded game.
 initPortal();
 
+// Fix CSS custom-property image URLs: relative `url('assets/...')` in inline
+// --window-bg-image resolves relative to the bundled CSS file (producing
+// /assets/assets/...), so normalize to root-absolute URLs.
+try {
+  for (const el of document.querySelectorAll<HTMLElement>('[style*="--window-bg-image"]')) {
+    const v = el.style.getPropertyValue('--window-bg-image');
+    if (!v) continue;
+    const fixed = v.replace(/url\((['"]?)(\.\/)?(assets\/[^'")]+)\1\)/g, (_m, _q, _dot, p) => `url('/${p}')`);
+    if (fixed !== v) el.style.setProperty('--window-bg-image', fixed);
+  }
+} catch { /* ignore */ }
+
 // Boot/loading screen (courtyard style): CSS tips carousel + smooth hide
 try {
   const hideBoot = () => {
