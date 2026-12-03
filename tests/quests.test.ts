@@ -22,13 +22,13 @@ describe('Quests (S4 meta)', () => {
 
   it('accumulates progress per kind and clamps at the target', () => {
     const p = createDefaultProfile();
-    for (const v of questViews(p)) {
-      if (v.def.kind === 'flips') questEvent(p, 'flips', v.def.target + 100);
-    }
-    const flipsQuest = questViews(p).find((v) => v.def.kind === 'flips')!;
-    expect(flipsQuest.progress).toBe(flipsQuest.def.target);
-    questEvent(p, 'flips', 5);
-    expect(questViews(p).find((v) => v.def.kind === 'flips')!.progress).toBe(flipsQuest.def.target);
+    const views = questViews(p);
+    const target = views.find((v) => v.def.kind === 'flips') ?? views[0];
+    questEvent(p, target.def.kind, target.def.target + 100);
+    const after = questViews(p).find((v) => v.def.id === target.def.id)!;
+    expect(after.progress).toBe(after.def.target);
+    questEvent(p, target.def.kind, 5);
+    expect(questViews(p).find((v) => v.def.id === target.def.id)!.progress).toBe(after.def.target);
   });
 
   it('claims a completed quest exactly once and pays the reward', () => {
@@ -55,7 +55,7 @@ describe('Quests (S4 meta)', () => {
   it('summarises the daily slate', () => {
     const p = createDefaultProfile();
     const s = questSummary(p);
-    expect(s.total).toBe(3);
+    expect(s.total).toBe(DAILY_QUEST_COUNT);
     expect(s.done).toBe(0);
     expect(s.claimable).toBe(0);
     const views = questViews(p);

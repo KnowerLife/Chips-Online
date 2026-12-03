@@ -37,20 +37,19 @@ describe('Progression', () => {
     expect(res.streak).toBe(2);
   });
 
-  it('spins the wheel for a fee', () => {
+  it('spins the wheel once per day for free', () => {
     const p = createDefaultProfile();
     p.balance = 20;
-    const ok = spinWheel(p, new Rng(4));
+    const ok = spinWheel(p, new Rng(4), 1_700_000_000_000);
     expect(ok.ok).toBe(true);
     expect(ok.prize).toBeDefined();
-    if (ok.prize && ok.prize.kind === 'chips') {
-      expect(p.balance).toBe(20 + ok.prize.amount - 20);
-    } else {
-      expect(p.balance).toBeLessThan(20);
-    }
+    // Wheel is free: balance is not deducted by spinning.
+    expect(p.balance).toBeGreaterThanOrEqual(20);
 
-    p.balance = 5;
-    expect(spinWheel(p, new Rng(5)).ok).toBe(false);
+    // Second spin same day is blocked.
+    const again = spinWheel(p, new Rng(5), 1_700_000_000_000);
+    expect(again.ok).toBe(false);
+    if (!again.ok) expect(again.reason).toBe('already');
   });
 
   it('grants achievements once', () => {
